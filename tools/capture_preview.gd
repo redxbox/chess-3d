@@ -75,6 +75,20 @@ func capture_when_ready() -> void:
 	if main.has_method("_apply_graphics_quality"):
 		main.call("_apply_graphics_quality")
 	paused = false
+	# A close-up of White's back rank, for reviewing the piece models.
+	var close := OS.get_environment("CHESS_PREVIEW_CLOSE")
+	var cam := main.get("camera") as Camera3D
+	if close == "1" and is_instance_valid(cam):
+		cam.global_position = Vector3(0.6, 2.1, 7.4)
+		cam.look_at(Vector3(0.0, 0.45, 3.0))
+	elif close == "3" and is_instance_valid(cam):
+		# The c1 bishop and d1 queen from the player's side.
+		cam.global_position = Vector3(-0.6, 1.5, 5.6)
+		cam.look_at(Vector3(-1.0, 0.65, 3.5))
+	elif close == "2" and is_instance_valid(cam):
+		# The b1 knight from the side.
+		cam.global_position = Vector3(-4.3, 1.7, 3.5)
+		cam.look_at(Vector3(-2.5, 0.55, 3.5))
 
 	# Allow procedural sky radiance, shaders, and UI layout to settle.
 	for frame in 30:
