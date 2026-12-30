@@ -31,26 +31,17 @@ for i in $(seq 1 90); do
 done
 adb logcat -d > "$OUT/full.log"
 echo "----- game log -----"
-grep -E "PASS|FAIL|PERF|PLAYTEST|SCRIPT ERROR|ERROR" "$OUT/godot.log" | head -80
+grep -E "STEP|PASS|FAIL|PERF|PLAYTEST|SCRIPT ERROR|at: " "$OUT/godot.log" | head -80
+echo "----- last game log lines -----"
+tail -40 "$OUT/godot.log"
 grep -E "FATAL|AndroidRuntime|SIGSEGV" "$OUT/full.log" | head -20
 # Small copies of the screenshots go into the log as base64 so they can be
 # reviewed without downloading the artifact.
-python3 - "$OUT" <<'PY' || true
-import base64, glob, io, sys
-try:
-    from PIL import Image
-except ImportError:
-    sys.exit(0)
-for path in sorted(glob.glob(sys.argv[1] + "/shot-*.png")):
-    try:
-        im = Image.open(path).convert("RGB")
-        im.thumbnail((480, 480))
-        buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=55)
-        print("SHOT %s %s" % (path.split("/")[-1], base64.b64encode(buf.getvalue()).decode()))
-    except Exception as e:
-        print("SHOT-ERROR", path, e)
-PY
+for f in "$OUT"/shot-*.png; do
+  [ -s "$f" ] || continue
+  convert "$f" -resize 480x480 -quality 55 jpg:- 2>/dev/null | base64 -w0 | sed "s/^/SHOT $(basename "$f") /"
+  echo
+done
 echo "$result"
 case "$result" in
   *"PLAYTEST: 0 failure"*) exit 0 ;;

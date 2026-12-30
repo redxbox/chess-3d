@@ -15,6 +15,10 @@ func start(game: Node) -> void:
 	_run.call_deferred()
 
 
+func step(what: String) -> void:
+	print("STEP  " + what)
+
+
 func check(ok: bool, what: String) -> void:
 	print(("PASS  " if ok else "FAIL  ") + what)
 	if not ok:
@@ -83,11 +87,16 @@ func _run() -> void:
 	check(ui.menu.visible, "home screen is shown at start")
 	check(not main.clock_enabled, "chess clock is off by default")
 
+	step("open match setup")
 	# Home -> Play the computer -> Start (as White, easy).
 	await touch(center_of(ui.menu._buttons.ai))
 	await wait(0.5)
 	var setup = ui._sheets.get("setup")
 	check(setup != null and setup.visible, "match setup opens from the home screen")
+	if setup == null:
+		ui.open_match_setup()
+		await wait(0.5)
+		setup = ui._sheets.get("setup")
 	main.ai_difficulty = "easy"
 	main.human_color = 0
 	var start_button: Control = setup.content.get_child(setup.content.get_child_count() - 1)
@@ -95,12 +104,14 @@ func _run() -> void:
 	await wait(0.6)
 	check(not ui.menu.visible and ui.hud.visible, "game starts and the HUD shows")
 
+	step("first move")
 	# First move by tapping.
 	await tap_square("e2")
 	await tap_square("e4")
 	check(await wait_until(func() -> bool: return moves() >= 1, 5.0), "tapping e2 then e4 plays a move")
 	check(await wait_until(func() -> bool: return moves() >= 2 and not main.ai_thinking and not main.animating_move), "the computer answers")
 
+	step("menu rounds")
 	# Open the game menu, resume, and make sure pieces still respond.
 	for round in 3:
 		await touch(center_of(ui.hud._buttons.menu))
@@ -117,6 +128,7 @@ func _run() -> void:
 	check(await wait_until(func() -> bool: return moves() >= before + 1, 5.0), "pieces still move after opening the menu three times")
 	await wait_until(func() -> bool: return moves() >= before + 2 and not main.ai_thinking and not main.animating_move)
 
+	step("settings")
 	# Settings sheet from the game menu, closed with the X.
 	await touch(center_of(ui.hud._buttons.menu))
 	await wait(0.4)
@@ -137,6 +149,7 @@ func _run() -> void:
 	check(await wait_until(func() -> bool: return moves() >= before + 1, 5.0), "pieces still move after settings")
 	await wait_until(func() -> bool: return moves() >= before + 2 and not main.ai_thinking and not main.animating_move)
 
+	step("moves and hint")
 	# Moves list and hint buttons.
 	await touch(center_of(ui.hud._buttons.moves))
 	await wait(0.4)
@@ -148,6 +161,7 @@ func _run() -> void:
 	check(await wait_until(func() -> bool: return not main._hint_move.is_empty(), 15.0), "hint suggests a move")
 	check(moves() == before, "tapping hint does not play a move by itself")
 
+	step("restyle")
 	# Live style change from the home screen keeps the game.
 	main.request_main_menu()
 	await wait(0.5)

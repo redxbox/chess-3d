@@ -342,6 +342,7 @@ var _hud_touches := {}
 ## it is freed so no task ever calls back into a deleted node.
 var _tasks: Array[int] = []
 var _board_parts: Array[Node] = []
+var _playtest := false
 
 
 func _ready() -> void:
@@ -376,7 +377,6 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_apply_safe_area)
 	_apply_safe_area()
 	_update_status()
-	_show_main_menu()
 	# CI's emulator job starts debug builds with --playtest to drive the game.
 	var playtest_flag := FileAccess.file_exists("user://playtest.flag")
 	if playtest_flag:
@@ -384,7 +384,9 @@ func _ready() -> void:
 	if OS.is_debug_build() and (playtest_flag or "--playtest" in OS.get_cmdline_user_args() + OS.get_cmdline_args()):
 		var flag := FileAccess.open("user://style_chosen.txt", FileAccess.WRITE)
 		if flag: flag.store_string("1")
-		app_ui.picker.hide()
+		_playtest = true
+	_show_main_menu()
+	if _playtest:
 		var tester: Node = load("res://src/dev/playtest.gd").new()
 		add_child(tester)
 		tester.start(self)
