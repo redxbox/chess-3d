@@ -86,6 +86,7 @@ func _run() -> void:
 	var ui = main.app_ui
 	check(ui.menu.visible, "home screen is shown at start")
 	check(not main.clock_enabled, "chess clock is off by default")
+	check(main.board_theme == "tournament" and main.piece_theme == "boxwood", "new look is the default")
 
 	step("open match setup")
 	# Home -> Play the computer -> Start (as White, easy).
@@ -166,10 +167,11 @@ func _run() -> void:
 	main.request_main_menu()
 	await wait(0.5)
 	before = moves()
-	ui.menu.boards.go_to(2)
-	ui.menu.pieces.go_to(3)
-	await wait_until(func() -> bool: return main.board_theme == ui.menu.boards.current_id() and main.piece_theme == ui.menu.pieces.current_id(), 8.0)
-	check(main.board_theme == ui.menu.boards.current_id() and main.piece_theme == ui.menu.pieces.current_id(), "swiping the small carousels restyles the board")
+	main.apply_styles("walnut", "wood")
+	await wait(0.5)
+	check(main.board_theme == "walnut" and main.piece_theme == "wood", "changing the style restyles the board")
+	main.apply_styles("tournament", "boxwood")
+	await wait(0.5)
 	check(moves() == before, "restyling keeps the game")
 	await touch(center_of(ui.menu._buttons.continue))
 	await wait(0.6)

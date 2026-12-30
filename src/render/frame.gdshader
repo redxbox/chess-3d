@@ -7,6 +7,8 @@ uniform vec3 grain_color : source_color = vec3(0.16, 0.07, 0.035);
 uniform float grain_amount : hint_range(0.0, 1.0) = 1.0;
 uniform float roughness_value : hint_range(0.0, 1.0) = 0.18;
 uniform float gloss : hint_range(0.0, 2.0) = 0.6;
+uniform bool use_tex = false;
+uniform sampler2D frame_tex : source_color, filter_linear_mipmap, repeat_enable;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -43,6 +45,9 @@ void fragment() {
 	float stripes = 0.5 + 0.5 * sin(p.y * 38.0 + n * 9.0 + world_pos.y * 20.0);
 	float g = pow(stripes, 3.0) * grain_amount;
 	ALBEDO = mix(base_color, grain_color, g * 0.85);
+	if (use_tex) {
+		ALBEDO = texture(frame_tex, vec2(p.x * 0.18, p.y * 0.18 + world_pos.y * 0.3)).rgb * base_color / vec3(0.25, 0.13, 0.07);
+	}
 	ROUGHNESS = roughness_value;
 	SPECULAR = 0.5;
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);

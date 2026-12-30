@@ -28,3 +28,13 @@ SIL Open Font License 1.1 — see `assets/fonts/OFL.txt`. Shipped as
 ## Godot Engine
 
 Godot Engine is distributed under the MIT License. See the engine's official license documentation at https://godotengine.org/license/.
+
+## Wood and leather textures
+
+`assets/wood/*.jpgdata` are resized from ambientCG materials Wood066, Wood026,
+Wood027 and Leather030 (https://ambientcg.com), **CC0 1.0**.
+
+## Title font
+
+**Cinzel** by Natanael Gama (https://github.com/google/fonts/tree/main/ofl/cinzel),
+SIL Open Font License 1.1, shipped as `assets/fonts/Cinzel.fontdata`.

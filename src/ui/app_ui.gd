@@ -36,6 +36,7 @@ func setup(main: Node) -> void:
 	hud.undo_pressed.connect(func() -> void: game.request_undo())
 	hud.hint_pressed.connect(func() -> void: game.request_hint())
 	hud.view_pressed.connect(func() -> void: game.request_view_reset())
+	hud.resign_pressed.connect(func() -> void: game.request_resign())
 	hud.menu_pressed.connect(open_pause)
 	menu.action.connect(_on_menu_action)
 	menu.style_changed.connect(func(b: String, p: String) -> void: game.apply_styles(b, p))
@@ -101,10 +102,7 @@ func show_menu(can_continue: bool) -> void:
 	menu.set_continue_available(can_continue)
 	menu.set_styles(game.BOARD_THEME_ORDER, game.PIECE_THEME_ORDER, game.board_theme, game.piece_theme)
 	menu.show()
-	# The full-screen style picker is shown once, on the very first launch;
-	# after that the two small carousels on the home screen do the job.
-	if not FileAccess.file_exists(ONBOARDED_PATH):
-		open_styles()
+	game.set_menu_view(true)
 	hud.hide()
 	menu.modulate.a = 0.0
 	create_tween().tween_property(menu, "modulate:a", 1.0, 0.25)
@@ -119,6 +117,7 @@ func hide_menu() -> void:
 		var tween := create_tween()
 		tween.tween_property(menu, "modulate:a", 0.0, 0.18)
 		tween.tween_callback(menu.hide)
+		game.set_menu_view(false)
 	hud.show()
 
 

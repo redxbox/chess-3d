@@ -1,129 +1,103 @@
 extends Control
-## The home screen. The live board stays visible behind a soft vignette. In the
-## middle: the title and the ways to play. On the left a small swipeable fan of
-## boards, on the right one of piece sets; a swipe restyles the live board
-## behind the menu straight away.
+## The home screen: a calm panel down the left third with the title, the ways
+## to play and a row of round icons; the live 3D board fills the rest of the
+## screen, seen from a low cinematic angle (main.gd moves the camera).
 
 signal action(id: String)
 signal style_changed(board_id: String, piece_id: String)
 
 const UiKit = preload("res://src/ui/ui_kit.gd")
 const Strings = preload("res://src/ui/strings.gd")
-const UiCarousel = preload("res://src/ui/ui_carousel.gd")
 const UiIconButton = preload("res://src/ui/ui_icon_button.gd")
-const NAMES := preload("res://src/ui/theme_picker.gd").NAMES
 
-var boards := UiCarousel.new()
-var pieces := UiCarousel.new()
+var _panel := Control.new()
 var _title: Label
 var _tagline: Label
-var _board_caption: Label
-var _piece_caption: Label
-var _board_name: Label
-var _piece_name: Label
+var _rule := ColorRect.new()
 var _column := VBoxContainer.new()
 var _buttons := {}
 var _icons := HBoxContainer.new()
 var _icon_buttons := {}
 var _version: Label
-var _continue_available := false
 var _safe := Rect2()
-var _debounce := Timer.new()
+static var _title_font: Font
+
+
+static func title_font() -> Font:
+	if _title_font == null:
+		var bytes := FileAccess.get_file_as_bytes("res://assets/fonts/Cinzel.fontdata")
+		if bytes.is_empty():
+			_title_font = UiKit.font("Bold")
+		else:
+			var f := FontFile.new()
+			f.data = bytes
+			f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+			var v := FontVariation.new()
+			v.base_font = f
+			v.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 600}
+			v.spacing_glyph = 3
+			_title_font = v
+	return _title_font
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	var vignette := ColorRect.new()
-	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The panel: a soft dark gradient that fades into the scene on its right.
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var shade := ColorRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var shader := Shader.new()
 	shader.code = """shader_type canvas_item;
 void fragment() {
-	float centre = 1.0 - smoothstep(0.0, 0.32, abs(UV.x - 0.5));
-	float edge = smoothstep(0.30, 0.5, abs(UV.x - 0.5));
-	COLOR = vec4(0.035, 0.028, 0.022, clamp(0.38 + centre * 0.34 + edge * 0.18, 0.0, 0.9));
+	float fade = 1.0 - smoothstep(0.78, 1.0, UV.x);
+	vec3 top = vec3(0.105, 0.105, 0.115);
+	vec3 bottom = vec3(0.055, 0.052, 0.058);
+	COLOR = vec4(mix(top, bottom, UV.y), 0.94 * fade);
 }"""
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
-	vignette.material = mat
-	add_child(vignette)
-	_title = UiKit.label("", 40, UiKit.INK, "Bold")
+	shade.material = mat
+	_panel.add_child(shade)
+	add_child(_panel)
+	_title = UiKit.label("", 46, Color(0.86, 0.76, 0.55))
+	_title.add_theme_font_override("font", title_font())
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(_title)
-	_tagline = UiKit.label("", 15, UiKit.INK_MUTED)
+	_panel.add_child(_title)
+	_rule.color = Color(UiKit.GOLD, 0.45)
+	_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(_rule)
+	_tagline = UiKit.label("", 14, UiKit.INK_MUTED)
 	_tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(_tagline)
-	_column.add_theme_constant_override("separation", 12)
-	add_child(_column)
+	_panel.add_child(_tagline)
+	_column.add_theme_constant_override("separation", 14)
+	_panel.add_child(_column)
 	for spec in [["continue", true], ["ai", false], ["local", false]]:
-		var b := UiKit.button("", spec[1], 19)
-		b.custom_minimum_size = Vector2(300, 58)
+		var b := UiKit.button("", spec[1], 18)
+		b.custom_minimum_size = Vector2(250, 56)
 		b.pressed.connect(func() -> void: action.emit(spec[0]))
 		_column.add_child(b)
 		_buttons[spec[0]] = b
-	_icons.add_theme_constant_override("separation", 26)
+	_icons.add_theme_constant_override("separation", 18)
 	_icons.alignment = BoxContainer.ALIGNMENT_CENTER
-	for id in ["archive", "settings", "learn"]:
-		var icon: String = {"archive": "moves", "settings": "gear", "learn": "hint"}[id]
-		var ib := UiIconButton.make(icon, "", 52.0)
+	for id in ["settings", "themes", "archive", "learn"]:
+		var icon: String = {"settings": "gear", "themes": "view", "archive": "moves", "learn": "hint"}[id]
+		var ib := UiIconButton.make(icon, "", 50.0)
 		ib.pressed.connect(func() -> void: action.emit(id))
 		_icons.add_child(ib)
 		_icon_buttons[id] = ib
-	_column.add_child(_icons)
-	for c in [boards, pieces]:
-		c.card_size = Vector2(300, 200)
-		c.spacing = 120.0
-		c.fan = 0.55
-		add_child(c)
-	boards.changed.connect(func(_i: int, _id: String) -> void: _on_style_swiped())
-	pieces.changed.connect(func(_i: int, _id: String) -> void: _on_style_swiped())
-	_board_caption = UiKit.label("", 13, UiKit.GOLD, "Bold")
-	_piece_caption = UiKit.label("", 13, UiKit.GOLD, "Bold")
-	_board_name = UiKit.label("", 18, UiKit.INK, "Bold")
-	_piece_name = UiKit.label("", 18, UiKit.INK, "Bold")
-	for l in [_board_caption, _piece_caption, _board_name, _piece_name]:
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(l)
+	_panel.add_child(_icons)
 	_version = UiKit.label("", 12, UiKit.INK_FAINT)
 	add_child(_version)
-	_debounce.one_shot = true
-	_debounce.wait_time = 0.45
-	_debounce.process_callback = Timer.TIMER_PROCESS_IDLE
-	_debounce.timeout.connect(func() -> void: style_changed.emit(boards.current_id(), pieces.current_id()))
-	add_child(_debounce)
 	resized.connect(_layout)
 
 
-func set_styles(board_ids: Array, piece_ids: Array, board_now: String, piece_now: String) -> void:
-	var b_items := []
-	for id in board_ids:
-		b_items.append({"id": id, "title": _name_of(id), "texture": UiKit.art("board_" + id)})
-	var p_items := []
-	for id in piece_ids:
-		p_items.append({"id": id, "title": _name_of(id), "texture": UiKit.art("piece_" + id)})
-	boards.set_items(b_items, maxi(0, board_ids.find(board_now)))
-	pieces.set_items(p_items, maxi(0, piece_ids.find(piece_now)))
-	_debounce.stop()
-	_refresh_names()
-	_layout()
-
-
-func _name_of(id: String) -> String:
-	var pair: Array = NAMES.get(id, [id.capitalize(), id])
-	return String(pair[1] if Strings.rtl() else pair[0])
-
-
-func _on_style_swiped() -> void:
-	_refresh_names()
-	_debounce.start()
-
-
-func _refresh_names() -> void:
-	_board_name.text = _name_of(boards.current_id())
-	_piece_name.text = _name_of(pieces.current_id())
+## Kept for callers from the carousel era; the home screen no longer shows
+## style choices (they live behind the style icon).
+func set_styles(_board_ids: Array, _piece_ids: Array, _board_now: String, _piece_now: String) -> void:
+	pass
 
 
 func set_version(text: String) -> void:
@@ -131,9 +105,8 @@ func set_version(text: String) -> void:
 
 
 func set_continue_available(on: bool) -> void:
-	_continue_available = on
 	_buttons.continue.visible = on
-	_buttons.ai.add_theme_stylebox_override("normal", UiKit.pill(Color(1, 1, 1, 0.08) if on else UiKit.GOLD, UiKit.GLASS_EDGE if on else Color(0, 0, 0, 0)))
+	_buttons.ai.add_theme_stylebox_override("normal", UiKit.pill(Color(1, 1, 1, 0.07) if on else UiKit.GOLD, UiKit.GLASS_EDGE if on else Color(0, 0, 0, 0)))
 	var ink := UiKit.INK if on else Color(0.13, 0.09, 0.04)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_buttons.ai.add_theme_color_override(key, ink)
@@ -146,49 +119,35 @@ func set_safe_area(margins: Rect2) -> void:
 
 
 func apply_language() -> void:
-	_title.text = Strings.t("app_title")
+	_title.text = Strings.t("app_title").to_upper() if not Strings.rtl() else Strings.t("app_title")
+	_title.add_theme_font_override("font", UiKit.font("Bold") if Strings.rtl() else title_font())
 	_tagline.text = Strings.t("tagline")
 	_buttons.continue.text = Strings.t("card_continue")
 	_buttons.ai.text = Strings.t("card_ai")
 	_buttons.local.text = Strings.t("card_local")
-	_board_caption.text = Strings.t("boards")
-	_piece_caption.text = Strings.t("pieces")
-	for key in _icon_buttons:
-		_icon_buttons[key].set_caption({"archive": Strings.t("card_archive"), "settings": Strings.t("settings"), "learn": Strings.t("help")}[key])
-	_refresh_names()
 	_layout()
 
 
 func _layout() -> void:
 	var w := size.x
 	var h := size.y
-	var side_w := clampf(w * 0.24, 220.0, 380.0)
-	var card := Vector2(side_w * 0.86, side_w * 0.86 / 1.5)
-	var mid := h * 0.5
-	var left_x := 34.0 + _safe.position.x
-	var right_x := w - 34.0 - _safe.size.x - side_w
-	var cards: Array = [[boards, left_x, _board_caption, _board_name], [pieces, right_x, _piece_caption, _piece_name]]
-	for spec in cards:
-		var c: Control = spec[0]
-		var x: float = spec[1]
-		c.card_size = card
-		c.spacing = card.x * 0.16
-		c.position = Vector2(x, mid - card.y * 0.5 - 20)
-		c.size = Vector2(side_w, card.y + 40)
-		c.refit()
-		var cap: Label = spec[2]
-		cap.position = Vector2(x, c.position.y - 26)
-		cap.size = Vector2(side_w, 20)
-		var nm: Label = spec[3]
-		nm.position = Vector2(x, c.position.y + c.size.y + 2)
-		nm.size = Vector2(side_w, 26)
-	var t := 26.0 + _safe.position.y
-	_title.position = Vector2(0, t)
-	_title.size = Vector2(w, 52)
-	_tagline.position = Vector2(0, t + 52)
-	_tagline.size = Vector2(w, 22)
+	var panel_w := clampf(w * 0.36, 320.0, 520.0) + _safe.position.x
+	_panel.position = Vector2.ZERO
+	_panel.size = Vector2(panel_w, h)
+	var inner_x := _safe.position.x
+	var inner_w := panel_w * 0.82 - _safe.position.x
 	_column.reset_size()
-	var col_w := maxf(_column.size.x, 300.0)
+	_icons.reset_size()
+	var block_h := 64.0 + 14.0 + 22.0 + 30.0 + _column.size.y + 26.0 + _icons.size.y
+	var y := maxf(_safe.position.y + 20.0, (h - block_h) * 0.5)
+	_title.position = Vector2(inner_x, y)
+	_title.size = Vector2(inner_w, 64)
+	_rule.size = Vector2(56, 1.5)
+	_rule.position = Vector2(inner_x + (inner_w - 56) * 0.5, y + 70)
+	_tagline.position = Vector2(inner_x, y + 80)
+	_tagline.size = Vector2(inner_w, 22)
+	var col_w := minf(inner_w - 40.0, 300.0)
 	_column.size.x = col_w
-	_column.position = Vector2((w - col_w) * 0.5, maxf(t + 92, mid - _column.size.y * 0.5 + 30))
+	_column.position = Vector2(inner_x + (inner_w - col_w) * 0.5, y + 132)
+	_icons.position = Vector2(inner_x + (inner_w - _icons.size.x) * 0.5, _column.position.y + _column.size.y + 26.0)
 	_version.position = Vector2(w - 26 - _safe.size.x - _version.get_minimum_size().x, h - 26 - _safe.size.y)

@@ -84,6 +84,14 @@ class Builder:
 const GOLD := {"body": Color(0.92, 0.70, 0.30), "deep": Color(0.55, 0.34, 0.08), "rough": 0.22, "refl": 1.1, "trans": 0.0, "glow": Color(1.0, 0.8, 0.4), "grain": 0.0, "metal": 1.0, "edge": 0.0}
 const SILVER := {"body": Color(0.82, 0.84, 0.88), "deep": Color(0.42, 0.44, 0.50), "rough": 0.20, "refl": 1.0, "trans": 0.0, "glow": Color(0.9, 0.95, 1.0), "grain": 0.0, "metal": 1.0, "edge": 0.0}
 const PIECE_LOOKS := {
+	# Tournament boxwood and ebony: warm satin boxwood, deep polished ebony
+	# with a crisp rim, and no gilding - a club set is all wood.
+	"boxwood": {
+		"light": {"body": Color(0.84, 0.62, 0.34), "deep": Color(0.55, 0.35, 0.15), "rough": 0.28, "refl": 0.36, "trans": 0.0, "glow": Color(1.0, 0.85, 0.6), "grain": 0.28, "metal": 0.0, "edge": 0.22},
+		"dark": {"body": Color(0.105, 0.09, 0.08), "deep": Color(0.03, 0.025, 0.022), "rough": 0.17, "refl": 0.95, "trans": 0.25, "glow": Color(0.75, 0.62, 0.50), "grain": 0.0, "metal": 0.0, "edge": 0.0},
+		"accent": GOLD,
+		"no_accent": true,
+	},
 	"wood": {
 		"light": {"body": Color(0.84, 0.74, 0.60), "deep": Color(0.56, 0.44, 0.31), "rough": 0.38, "refl": 0.22, "trans": 0.0, "glow": Color(1.0, 0.9, 0.75), "grain": 0.5, "metal": 0.0, "edge": 0.38},
 		"dark": {"body": Color(0.27, 0.235, 0.21), "deep": Color(0.12, 0.10, 0.09), "rough": 0.34, "refl": 0.35, "trans": 0.0, "glow": Color(0.8, 0.7, 0.6), "grain": 0.5, "metal": 0.0, "edge": 0.30},
@@ -117,9 +125,30 @@ const PIECE_LOOKS := {
 }
 
 
-static func board_material(light: Color, dark: Color, figure := 0.35, grain := 0.0, roughness := 0.12, mirror := 0.42) -> ShaderMaterial:
+static var _wood := {}
+
+
+## One of the scanned wood or leather textures in assets/wood, decoded once.
+static func wood_texture(name: String) -> Texture2D:
+	if _wood.has(name):
+		return _wood[name]
+	var bytes := FileAccess.get_file_as_bytes("res://assets/wood/" + name + ".jpgdata")
+	var image := Image.new()
+	if bytes.is_empty() or image.load_jpg_from_buffer(bytes) != OK:
+		push_warning("TitanSet: missing texture " + name)
+		return null
+	image.generate_mipmaps()
+	_wood[name] = ImageTexture.create_from_image(image)
+	return _wood[name]
+
+
+static func board_material(light: Color, dark: Color, figure := 0.35, grain := 0.0, roughness := 0.12, mirror := 0.42, wood := false) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = BOARD_SHADER
+	if wood:
+		material.set_shader_parameter("use_wood", true)
+		material.set_shader_parameter("light_tex", wood_texture("maple"))
+		material.set_shader_parameter("dark_tex", wood_texture("walnut"))
 	material.set_shader_parameter("light_square", light)
 	material.set_shader_parameter("dark_square", dark)
 	material.set_shader_parameter("figure_amount", figure)
@@ -129,9 +158,12 @@ static func board_material(light: Color, dark: Color, figure := 0.35, grain := 0
 	return material
 
 
-static func frame_material(base: Color, grain: Color, grain_amount: float) -> ShaderMaterial:
+static func frame_material(base: Color, grain: Color, grain_amount: float, textured := false) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = FRAME_SHADER
+	if textured:
+		material.set_shader_parameter("use_tex", true)
+		material.set_shader_parameter("frame_tex", wood_texture("frame"))
 	material.set_shader_parameter("base_color", base)
 	material.set_shader_parameter("grain_color", grain)
 	material.set_shader_parameter("grain_amount", grain_amount)

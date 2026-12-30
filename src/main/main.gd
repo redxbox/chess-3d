@@ -49,15 +49,27 @@ const PIECE_KINDS := {"p": "pawn", "r": "rook", "n": "knight", "b": "bishop", "q
 ## shading left on it. Every light square below is under that, and every piece
 ## albedo is a shade off white, for the same reason.
 ## ---------------------------------------------------------------------------
-const BOARD_THEME_ORDER := ["walnut", "classic", "royal_wood", "jade", "royal_blue"]
-const PIECE_THEME_ORDER := ["wood", "classic", "royal_wood", "glass", "marble", "baroque"]
+const BOARD_THEME_ORDER := ["tournament", "walnut", "classic", "royal_wood", "jade", "royal_blue"]
+const PIECE_THEME_ORDER := ["boxwood", "wood", "classic", "royal_wood", "glass", "marble", "baroque"]
 ## What a fresh install wears. The hand-sculpted set is the one that reads best
 ## on a phone: a carved pawn is legible at the size a phone actually shows it,
 ## where a turned one is a silhouette.
-const DEFAULT_PIECE_THEME := "wood"
-const DEFAULT_BOARD_THEME := "walnut"
+const DEFAULT_PIECE_THEME := "boxwood"
+const DEFAULT_BOARD_THEME := "tournament"
 
 const BOARD_THEMES := {
+	# The tournament board: figured walnut and pale maple veneers, a brass inlay
+	# and a dark walnut frame on a leather desk.
+	"tournament": {
+		"label": "WALNUT & MAPLE",
+		"light_square": Color(0.70, 0.58, 0.42),
+		"dark_square": Color(0.30, 0.17, 0.09),
+		"apron": Color(0.25, 0.13, 0.07),
+		"trim": Color(0.66, 0.50, 0.22),
+		"label_color": Color(0.86, 0.72, 0.44),
+		"swatch_light": Color(0.88, 0.76, 0.56),
+		"swatch_dark": Color(0.36, 0.20, 0.10),
+	},
 	"walnut": {
 		"label": "ASH & WENGE",
 		"light_square": Color(0.76, 0.66, 0.51),
@@ -153,6 +165,8 @@ const BOARD_THEMES := {
 
 ## How each board theme is rendered by the polished board shader and the frame.
 const BOARD_LOOKS := {
+	"tournament": {"light": Color(0.60, 0.50, 0.36), "dark": Color(0.25, 0.15, 0.085), "felt": Color(0.03, 0.075, 0.05), "figure": 0.0, "grain": 0.0, "rough": 0.30, "mirror": 0.0, "wood": true,
+		"frame": Color(0.19, 0.10, 0.055), "frame_grain": Color(0.12, 0.06, 0.03), "frame_grain_amount": 0.0, "frame_tex": true, "table": Color(0.30, 0.22, 0.17), "table_tex": "leather", "background": Color(0.085, 0.085, 0.095)},
 	"walnut": {"light": Color(0.68, 0.58, 0.45), "dark": Color(0.19, 0.165, 0.15), "figure": 0.0, "grain": 0.8, "rough": 0.5, "mirror": 0.0,
 		"frame": Color(0.56, 0.44, 0.31), "frame_grain": Color(0.38, 0.27, 0.17), "frame_grain_amount": 0.9, "table": Color(0.16, 0.14, 0.13), "background": Color(0.52, 0.46, 0.39)},
 	"classic": {"light": Color(0.56, 0.54, 0.50), "dark": Color(0.14, 0.16, 0.20), "figure": 0.35, "grain": 0.0, "rough": 0.14, "mirror": 0.42,
@@ -166,6 +180,14 @@ const BOARD_LOOKS := {
 }
 
 const PIECE_THEMES := {
+	"boxwood": {
+		"label": "BOXWOOD & EBONY",
+		"light": Color(0.86, 0.67, 0.40),
+		"dark": Color(0.105, 0.09, 0.08),
+		"accent": Color(0.86, 0.67, 0.40),
+		"swatch_light": Color(0.90, 0.72, 0.46),
+		"swatch_dark": Color(0.12, 0.10, 0.09),
+	},
 	"wood": {
 		"label": "ASH & EBONY",
 		"light": Color(0.84, 0.74, 0.60),
@@ -353,6 +375,9 @@ func _ready() -> void:
 	_app_version = configured_version if configured_version != "" else APP_VERSION_FALLBACK
 	_load_piece_theme()
 	_load_board_theme()
+	if not FileAccess.file_exists(LOOK_V2_PATH):
+		var flag := FileAccess.open(LOOK_V2_PATH, FileAccess.WRITE)
+		if flag: flag.store_string("1")
 	_setup_environment()
 	_setup_piece_materials()
 	decor_root.name = "EnvironmentDetails"
@@ -437,18 +462,18 @@ func _setup_environment() -> void:
 	environment.background_color = Color("141a26")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.64, 0.62, 0.60)
-	environment.ambient_light_energy = 0.48
+	environment.ambient_light_energy = 0.36
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.tonemap_exposure = 1.0
 	environment.tonemap_white = 6.0
 	environment.glow_enabled = false
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.05
+	environment.adjustment_contrast = 1.10
 	environment.adjustment_saturation = 1.0
-	$KeyLight.light_energy = 1.1
-	$KeyLight.light_color = Color(1.0, 0.95, 0.88)
-	$KeyLight.rotation_degrees = Vector3(-55, -30, 0)
+	$KeyLight.light_energy = 1.35
+	$KeyLight.light_color = Color(1.0, 0.91, 0.78)
+	$KeyLight.rotation_degrees = Vector3(-52, -38, 0)
 	$KeyLight.shadow_enabled = true
 	$KeyLight.shadow_opacity = 0.9
 	$KeyLight.shadow_bias = 0.04
@@ -460,8 +485,8 @@ func _setup_environment() -> void:
 	$FillLight.light_color = Color(0.85, 0.88, 1.0)
 	$FillLight.rotation_degrees = Vector3(-35, 140, 0)
 	$FillLight.shadow_enabled = false
-	$RimLight.light_energy = 0.45
-	$RimLight.light_color = Color(0.85, 0.90, 1.0)
+	$RimLight.light_energy = 0.75
+	$RimLight.light_color = Color(1.0, 0.92, 0.82)
 	$RimLight.rotation_degrees = Vector3(-20, 175, 0)
 	$RimLight.shadow_enabled = false
 	$BounceLight.light_energy = 0.0
@@ -492,7 +517,7 @@ func _create_board() -> void:
 	var look: Dictionary = BOARD_LOOKS.get(board_theme, BOARD_LOOKS[DEFAULT_BOARD_THEME])
 	# The playing surface: one slab, its top face exactly at BOARD_TOP, which is
 	# the plane _screen_to_square() picks against.
-	_board_material = TitanSet.board_material(look.light, look.dark, look.figure, look.grain, look.rough, look.mirror)
+	_board_material = TitanSet.board_material(look.light, look.dark, look.figure, look.grain, look.rough, look.mirror, look.get("wood", false))
 	var slab := MeshInstance3D.new()
 	slab.name = "Squares"
 	var slab_mesh := BoxMesh.new()
@@ -515,7 +540,7 @@ func _create_board() -> void:
 	var frame := MeshInstance3D.new()
 	frame.name = "Frame"
 	frame.mesh = TitanSet.frame_mesh(4.0 * SQUARE_SIZE, frame_profile)
-	frame.material_override = TitanSet.frame_material(look.frame, look.frame_grain, look.frame_grain_amount)
+	frame.material_override = TitanSet.frame_material(look.frame, look.frame_grain, look.frame_grain_amount, look.get("frame_tex", false))
 	frame.layers = TitanSet.LAYER_BOARD
 	board.add_child(frame)
 	# A gold inlay line just inside the coordinate band.
@@ -544,6 +569,12 @@ func _create_board() -> void:
 	table_material.albedo_color = look.table
 	table_material.roughness = 1.0
 	table_material.metallic_specular = 0.0
+	if look.has("table_tex"):
+		table_material.albedo_texture = TitanSet.wood_texture(look.table_tex)
+		table_material.albedo_color = Color(0.42, 0.38, 0.36)
+		table_material.uv1_scale = Vector3(14, 14, 1)
+		table_material.roughness = 0.62
+		table_material.metallic_specular = 0.3
 	table.material_override = table_material
 	table.layers = TitanSet.LAYER_BOARD
 	board.add_child(table)
@@ -559,10 +590,10 @@ func _create_board() -> void:
 ## Two felt-lined trays beside the board, where captured pieces are stood up.
 func _add_capture_trays(look: Dictionary) -> void:
 	var felt := StandardMaterial3D.new()
-	felt.albedo_color = Color(look.table).lerp(Color(0.10, 0.10, 0.11), 0.4)
+	felt.albedo_color = look.get("felt", Color(look.table).lerp(Color(0.10, 0.10, 0.11), 0.4))
 	felt.roughness = 1.0
 	felt.metallic_specular = 0.1
-	var rim := TitanSet.frame_material(look.frame, look.frame_grain, look.frame_grain_amount)
+	var rim := TitanSet.frame_material(look.frame, look.frame_grain, look.frame_grain_amount, look.get("frame_tex", false))
 	for side in [-1.0, 1.0]:
 		var tray := MeshInstance3D.new()
 		tray.name = "CaptureTray"
@@ -807,8 +838,13 @@ func _text(key: String) -> String:
 	return fa.get(key, key) if language == "fa" else en.get(key, key)
 
 
+## Version 2 of the look: every install starts once on the tournament board
+## and the boxwood set, whatever was chosen before.
+const LOOK_V2_PATH := "user://look_v2.txt"
+
+
 func _load_piece_theme() -> void:
-	if FileAccess.file_exists(PIECE_THEME_PATH):
+	if FileAccess.file_exists(PIECE_THEME_PATH) and FileAccess.file_exists(LOOK_V2_PATH):
 		var file := FileAccess.open(PIECE_THEME_PATH, FileAccess.READ)
 		if file: piece_theme = file.get_as_text().strip_edges()
 	# Any theme that is no longer shipped falls back to the default rather than
@@ -817,7 +853,7 @@ func _load_piece_theme() -> void:
 
 
 func _load_board_theme() -> void:
-	if FileAccess.file_exists(BOARD_THEME_PATH):
+	if FileAccess.file_exists(BOARD_THEME_PATH) and FileAccess.file_exists(LOOK_V2_PATH):
 		var file := FileAccess.open(BOARD_THEME_PATH, FileAccess.READ)
 		if file: board_theme = file.get_as_text().strip_edges()
 	if board_theme not in BOARD_THEME_ORDER: board_theme = DEFAULT_BOARD_THEME
@@ -881,6 +917,7 @@ func _apply_language() -> void:
 func _update_move_history() -> void:
 	if is_instance_valid(app_ui):
 		app_ui.hud.set_moves(game.move_notation)
+		_request_eval()
 
 
 func _update_captured_pieces() -> void:
@@ -1597,6 +1634,7 @@ func _update_player_cards() -> void:
 		black_name = Strings.t("you") if human_color == ChessRules.BLACK else Strings.t("computer")
 	var white_to_move := running and game.turn == ChessRules.WHITE
 	var black_to_move := running and game.turn == ChessRules.BLACK
+	app_ui.hud.set_flipped(play_vs_ai and human_color == ChessRules.BLACK)
 	app_ui.hud.white_card.set_state(white_name, true, _format_time(white_time), clock_enabled, maxi(lead, 0), white_to_move,
 		white_to_move and ai_thinking, clock_enabled and white_time < 30.0)
 	app_ui.hud.black_card.set_state(black_name, false, _format_time(black_time), clock_enabled, maxi(-lead, 0), black_to_move,
@@ -2076,6 +2114,36 @@ func _flip_camera_for_local_turn() -> void:
 	tween.tween_property(camera_rig, "rotation:y", target_yaw, 0.01 if reduced_motion_enabled else 0.55)
 
 
+var _menu_view := false
+var _menu_tween: Tween
+
+
+## The home screen looks at the board from a low three-quarter angle with the
+## board pushed to the right of the screen, clear of the menu panel; play
+## returns to the square, readable view from the player's side.
+func set_menu_view(on: bool) -> void:
+	if on == _menu_view:
+		return
+	_menu_view = on
+	if _menu_tween != null:
+		_menu_tween.kill()
+	_menu_tween = create_tween().set_parallel(true)
+	_menu_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_menu_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	var duration := 0.01 if reduced_motion_enabled else (0.9 if on else 0.5)
+	if on:
+		_menu_tween.tween_property(camera, "rotation_degrees:x", -26.0, duration)
+		_menu_tween.tween_property(camera, "position", Vector3(0, 6.9, 13.7), duration)
+		_menu_tween.tween_property(camera, "h_offset", -3.1, duration)
+		_menu_tween.tween_property(camera_rig, "rotation:y", 1.05, duration)
+	else:
+		var yaw := PI if play_vs_ai and human_color == ChessRules.BLACK else 0.0
+		_menu_tween.tween_property(camera, "rotation_degrees:x", -50.0, duration)
+		_menu_tween.tween_property(camera, "position", CAMERA_HOME, duration)
+		_menu_tween.tween_property(camera, "h_offset", 0.0, duration)
+		_menu_tween.tween_property(camera_rig, "rotation:y", yaw, duration)
+
+
 func _reset_camera() -> void:
 	var tween := create_tween().set_parallel(true)
 	tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -2229,6 +2297,33 @@ func learn_text(page: String) -> String:
 	if fa:
 		return "[b]شروع سریع[/b]\n\n۱. روی یکی از مهره‌هایتان بزنید؛ خانه‌های مجاز روشن می‌شوند.\n۲. روی خانه روشن بزنید یا مهره را بکشید.\n۳. از شاه محافظت کنید؛ خانه قرمز یعنی کیش. مات، پات، تکرار و قانون ۵۰ حرکت خودکار تشخیص داده می‌شوند.\n۴. با دو انگشت بزرگ‌نمایی کنید و با کشیدن روی فضای خالی دوربین را بچرخانید. دکمه «دید» دوربین را برمی‌گرداند.\n۵. «راهنما» بهترین حرکت را سبز نشان می‌دهد و «برگشت» حرکت را پس می‌گیرد.\n۶. بعد از بازی، «تحلیل بازی» دقت و اشتباه‌ها را نشان می‌دهد."
 	return "[b]Quick start[/b]\n\n1. Tap one of your pieces; its legal squares light up.\n2. Tap a lit square, or drag the piece there.\n3. Protect your king: a red square means check. Checkmate, stalemate, repetition and the 50-move rule are detected automatically.\n4. Pinch to zoom and drag empty space to orbit. View puts the camera back.\n5. Hint shows the best move in green; Undo takes a move back.\n6. After a game, Analyze shows each side's accuracy and the turning points."
+
+
+var _eval_generation := 0
+
+
+## Scores the position on a worker thread for the evaluation bar.
+func _request_eval() -> void:
+	if not is_instance_valid(app_ui):
+		return
+	_eval_generation += 1
+	var generation := _eval_generation
+	if game.result != "":
+		var score := 0
+		if game.result == "1-0": score = 100000
+		elif game.result == "0-1": score = -100000
+		app_ui.hud.set_eval(score)
+		return
+	var fen := game.to_fen()
+	var history := _history_fens()
+	_run_task(func() -> void:
+		var score := OfflineAI.evaluate_position(fen, 120, history)
+		call_deferred("_apply_eval", generation, score))
+
+
+func _apply_eval(generation: int, score: int) -> void:
+	if generation == _eval_generation and is_instance_valid(app_ui):
+		app_ui.hud.set_eval(score)
 
 
 func _run_task(work: Callable) -> void:

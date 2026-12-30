@@ -75,7 +75,7 @@ static func piece_material(theme: String, white: bool, kind: String, high_detail
 		material.set_shader_parameter("arm_tex", _texture(side + "_arm_1k"))
 		# Glass and polished stone keep less of the painted wear.
 		material.set_shader_parameter("detail_strength", 0.25 if look.trans > 0.5 else 0.55)
-	material.set_shader_parameter("accent_height", ACCENT_HEIGHT.get(kind, 99.0))
+	material.set_shader_parameter("accent_height", 99.0 if set_look.get("no_accent", false) else ACCENT_HEIGHT.get(kind, 99.0))
 	material.set_shader_parameter("accent_color", set_look.accent.body)
 	_materials[key] = material
 	return material

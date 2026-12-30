@@ -14,6 +14,11 @@ uniform sampler2D reflection_tex : source_color, filter_linear, repeat_disable;
 uniform mat4 reflection_matrix;
 uniform float board_top = 0.07;
 uniform float grain_amount : hint_range(0.0, 1.0) = 0.0;
+// Real wood veneer: each square takes its own window of a scanned texture.
+uniform bool use_wood = false;
+uniform sampler2D light_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D dark_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float wood_gain = 0.86;
 
 varying vec3 world_pos;
 
@@ -71,6 +76,12 @@ void fragment() {
 		float fibre = noise2(vec2(local.x * 2.0, local.y * 180.0) + cell * 11.0);
 		float gr = (lines * 0.75 + fibre * 0.35) * mix(0.35, 1.0, detail);
 		base *= 1.0 - grain_amount * gr * (is_light > 0.5 ? 0.30 : 0.22);
+	}
+	if (use_wood) {
+		vec2 offset = vec2(hash21(cell), hash21(cell + 7.3));
+		vec2 uv = fract(g) * 0.5 + offset;
+		vec3 wood = is_light > 0.5 ? texture(light_tex, uv).rgb : texture(dark_tex, uv).rgb;
+		base = wood * wood_gain * mix(dark_square, light_square, is_light) / mix(vec3(0.30, 0.17, 0.09), vec3(0.70, 0.58, 0.42), is_light);
 	}
 	base = mix(base, base * 0.70, seam * 0.7);
 	ALBEDO = base;
