@@ -48,12 +48,3 @@ current = true
 fov = 36.0
 
 [node name="UI" type="CanvasLayer" parent="."]
-
-[node name="Title" type="Label" parent="UI"]
-offset_left = 28.0
-offset_top = 24.0
-offset_right = 420.0
-offset_bottom = 76.0
-theme_override_colors/font_color = Color(0.94, 0.86, 0.67, 1)
-theme_override_font_sizes/font_size = 30
-text = "CHESS 3D"

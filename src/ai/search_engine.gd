@@ -184,6 +184,10 @@ var st_mg := PackedInt32Array()
 var st_eg := PackedInt32Array()
 var st_phase := PackedInt32Array()
 var st_hash := PackedInt64Array()
+## Keys of real-game positions before the root (oldest first), limited to the
+## root's halfmove-clock window, and the same keys as a set for a quick filter.
+var game_keys := PackedInt64Array()
+var game_key_set := {}
 
 # --- tables -----------------------------------------------------------------
 var pst_mg := PackedInt32Array()
@@ -328,7 +332,34 @@ func load_fen(fen: String) -> bool:
 	hply = 0
 	hash = _compute_hash()
 	st_hash[0] = hash
+	game_keys = PackedInt64Array()
+	game_key_set = {}
 	return counts[KING] == 1 and counts[KING | BLACK_BIT] == 1
+
+
+## Loads the root position plus the real game's earlier positions (FEN strings,
+## oldest first, not including the root) so the search treats returning to any
+## of them as a repetition draw. Only the positions inside the root's
+## halfmove-clock window are kept: anything before the last capture or pawn
+## move can never occur again. Invalid history entries are skipped.
+func load_fen_with_history(fen: String, history_fens: Array) -> bool:
+	var keys := PackedInt64Array()
+	for entry in history_fens:
+		if typeof(entry) != TYPE_STRING or not load_fen(str(entry)):
+			keys.append(0) # keep ply distances intact; 0 never matches a real key
+			continue
+		keys.append(hash)
+	if not load_fen(fen):
+		return false
+	var window := mini(halfmove, keys.size())
+	var kept := keys.slice(keys.size() - window) if window > 0 else PackedInt64Array()
+	var key_set := {}
+	for key in kept:
+		if key != 0:
+			key_set[key] = true
+	game_keys = kept
+	game_key_set = key_set
+	return true
 
 
 func _compute_hash() -> int:
@@ -718,6 +749,12 @@ func evaluate() -> int:
 
 # --- search --------------------------------------------------------------
 
+## True when the current node repeats a position since the last irreversible
+## move: an earlier node on the search path (root included), or a real-game
+## position before the root. One repetition already scores as a draw, the usual
+## engine practice; a position that occurred twice in the game is therefore
+## covered too. Null moves reset the halfmove clock, so no repetition is ever
+## matched across one.
 func _is_repetition() -> bool:
 	var stop_at := maxi(0, hply - halfmove)
 	var i := hply - 2
@@ -725,6 +762,19 @@ func _is_repetition() -> bool:
 		if st_hash[i] == hash:
 			return true
 		i -= 2
+	# Plies of reversible play reaching back before the root.
+	var back := halfmove - hply
+	if back <= 0 or game_key_set.is_empty() or not game_key_set.has(hash):
+		return false
+	var size := game_keys.size()
+	# game_keys[size - k] is k plies before the root; the side to move matches
+	# only when k + hply is even.
+	var k := 2 - (hply & 1)
+	var last := mini(back, size)
+	while k <= last:
+		if game_keys[size - k] == hash:
+			return true
+		k += 2
 	return false
 
 

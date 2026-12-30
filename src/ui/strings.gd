@@ -1,0 +1,79 @@
+extends RefCounted
+## Every user-facing string of the new interface, in English and Persian.
+
+static var lang := "en"
+
+const EN := {
+	"app_title": "Chess 3D", "tagline": "Offline • No ads • Hand-sculpted set",
+	"card_continue": "Continue", "card_continue_sub": "Pick up where you left off",
+	"card_ai": "Play the Computer", "card_ai_sub": "Four levels, from relaxed to ruthless",
+	"card_local": "Two Players", "card_local_sub": "Pass and play on one device",
+	"card_themes": "Boards & Pieces", "card_themes_sub": "Swipe through every style",
+	"card_archive": "Game Archive", "card_archive_sub": "Replay and export your games",
+	"card_settings": "Settings", "card_settings_sub": "Sound, graphics, language, accessibility",
+	"card_learn": "How to Play", "card_learn_sub": "Rules, controls and credits",
+	"play": "Play", "open": "Open", "start": "Start game", "apply": "Apply", "resume": "Resume",
+	"new_game": "New game", "resign": "Resign", "analyze": "Analyze game", "main_menu": "Main menu",
+	"settings": "Settings", "close": "Close", "back": "Back",
+	"match_setup": "New game vs computer", "difficulty": "Difficulty", "play_as": "Play as",
+	"white": "White", "black": "Black", "random": "Random",
+	"easy": "Easy", "medium": "Medium", "hard": "Hard", "professional": "Pro",
+	"easy_hint": "Makes human mistakes", "medium_hint": "A solid club player",
+	"hard_hint": "Punishes every slip", "professional_hint": "Thinks deeply, plays sharp",
+	"sound": "Sound effects", "music": "Music", "vibration": "Vibration",
+	"graphics": "Graphics", "graphics_hint": "Auto adapts to keep the game smooth",
+	"auto": "Auto", "low": "Low", "high": "High", "show_fps": "Show frame rate",
+	"clock": "Chess clock", "clock_hint": "10 minutes per side",
+	"language": "Language", "accessibility": "Accessibility", "general": "General", "help": "Help",
+	"contrast": "High contrast board", "colorblind": "Colourblind palette", "motion": "Reduce motion",
+	"coordinates": "Board coordinates", "large_text": "Large text",
+	"how_to_play": "How to play", "about": "About & licences",
+	"you": "You", "computer": "Computer", "player_white": "White", "player_black": "Black",
+	"status_your_move": "Your move", "status_thinking": "Thinking…", "status_check": "Check!",
+	"status_white": "White to move", "status_black": "Black to move",
+	"boards": "Boards", "pieces": "Pieces", "in_use": "In use", "styles": "Boards & Pieces",
+	"hint": "Hint", "undo": "Undo", "view": "View", "moves": "Moves", "menu": "Menu",
+	"paused": "Game menu", "no_moves": "No moves yet",
+}
+
+const FA := {
+	"app_title": "شطرنج سه‌بعدی", "tagline": "آفلاین • بدون تبلیغ • مهره‌های مجسمه‌سازی‌شده",
+	"card_continue": "ادامه بازی", "card_continue_sub": "از همان جایی که ماندید",
+	"card_ai": "بازی با کامپیوتر", "card_ai_sub": "چهار سطح، از آرام تا بی‌رحم",
+	"card_local": "دو نفره", "card_local_sub": "روی یک گوشی، نوبتی",
+	"card_themes": "صفحه و مهره", "card_themes_sub": "همه سبک‌ها را ورق بزنید",
+	"card_archive": "آرشیو بازی‌ها", "card_archive_sub": "بازی‌ها را مرور و خروجی بگیرید",
+	"card_settings": "تنظیمات", "card_settings_sub": "صدا، گرافیک، زبان، دسترسی‌پذیری",
+	"card_learn": "آموزش", "card_learn_sub": "قوانین، کنترل‌ها و اعتبارها",
+	"play": "بازی", "open": "باز کردن", "start": "شروع بازی", "apply": "اعمال", "resume": "ادامه",
+	"new_game": "بازی جدید", "resign": "تسلیم", "analyze": "تحلیل بازی", "main_menu": "منوی اصلی",
+	"settings": "تنظیمات", "close": "بستن", "back": "بازگشت",
+	"match_setup": "بازی جدید با کامپیوتر", "difficulty": "سطح سختی", "play_as": "بازی با",
+	"white": "سفید", "black": "سیاه", "random": "تصادفی",
+	"easy": "آسان", "medium": "متوسط", "hard": "سخت", "professional": "حرفه‌ای",
+	"easy_hint": "مثل یک تازه‌کار اشتباه می‌کند", "medium_hint": "یک بازیکن باشگاهی خوب",
+	"hard_hint": "هیچ اشتباهی را نمی‌بخشد", "professional_hint": "عمیق فکر می‌کند، تیز بازی می‌کند",
+	"sound": "جلوه‌های صوتی", "music": "موسیقی", "vibration": "لرزش",
+	"graphics": "گرافیک", "graphics_hint": "حالت خودکار برای روان ماندن بازی تنظیم می‌شود",
+	"auto": "خودکار", "low": "کم", "high": "زیاد", "show_fps": "نمایش فریم‌ریت",
+	"clock": "ساعت شطرنج", "clock_hint": "۱۰ دقیقه برای هر طرف",
+	"language": "زبان", "accessibility": "دسترسی‌پذیری", "general": "عمومی", "help": "راهنما",
+	"contrast": "کنتراست بالای صفحه", "colorblind": "رنگ‌بندی مخصوص کوررنگی", "motion": "کاهش حرکت",
+	"coordinates": "مختصات صفحه", "large_text": "متن بزرگ",
+	"how_to_play": "آموزش بازی", "about": "درباره و مجوزها",
+	"you": "شما", "computer": "کامپیوتر", "player_white": "سفید", "player_black": "سیاه",
+	"status_your_move": "نوبت شما", "status_thinking": "در حال فکر…", "status_check": "کیش!",
+	"status_white": "نوبت سفید", "status_black": "نوبت سیاه",
+	"boards": "صفحه‌ها", "pieces": "مهره‌ها", "in_use": "در حال استفاده", "styles": "صفحه و مهره",
+	"hint": "راهنما", "undo": "برگشت", "view": "دید", "moves": "حرکت‌ها", "menu": "منو",
+	"paused": "منوی بازی", "no_moves": "هنوز حرکتی انجام نشده",
+}
+
+
+static func t(key: String) -> String:
+	var table: Dictionary = FA if lang == "fa" else EN
+	return String(table.get(key, EN.get(key, key)))
+
+
+static func rtl() -> bool:
+	return lang == "fa"

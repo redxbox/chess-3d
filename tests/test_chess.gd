@@ -31,6 +31,7 @@ func _init() -> void:
 	_test_offline_ai_tactics()
 	_test_suggest_move()
 	_test_evaluate_position()
+	_test_repetition_history()
 	_test_professional_time_budget()
 	_test_game_archive()
 	print("Chess tests: %d passed, %d failed" % [passed, failed])
@@ -387,6 +388,85 @@ func _test_evaluate_position() -> void:
 	var mated := OfflineAI.evaluate_position("6k1/5ppp/8/8/8/8/5PPP/r5K1 w - - 0 1", 200)
 	_expect(mated <= -99000, "evaluate_position reports White checkmated as a huge negative score")
 	_expect(OfflineAI.evaluate_position("k7/8/8/8/8/8/8/7K w - - 0 1", 100) == 0, "bare kings evaluate as a draw")
+
+
+## Plays `squares` ([from, to] pairs) from `fen` and returns the FEN before each
+## move (oldest first) plus the final FEN under "current".
+func _play_line(fen: String, squares: Array) -> Dictionary:
+	var game = ChessGame.new()
+	game.load_fen(fen)
+	var history: Array = []
+	for pair in squares:
+		history.append(game.to_fen())
+		var move := _find_move(game, pair[0], pair[1])
+		if move.is_empty() or not game.play(move):
+			return {}
+	return {"history": history, "current": game.to_fen()}
+
+
+func _score_of(scored: Dictionary, from_sq: int, to_sq: int) -> int:
+	var moves: PackedInt32Array = scored.moves
+	for i in moves.size():
+		if SearchEngine.move_from(moves[i]) == from_sq and SearchEngine.move_to(moves[i]) == to_sq:
+			return scored.scores[i]
+	return -12345678
+
+
+func _test_repetition_history() -> void:
+	# White (a queen up) shuffles Qd1-d2 while Black shuffles Kh8-g8, back to the start.
+	var d1 := Vector2i(3, 7)
+	var d2 := Vector2i(3, 6)
+	var h8 := Vector2i(7, 0)
+	var g8 := Vector2i(6, 0)
+	var white_line := _play_line("7k/8/8/8/8/8/8/1K1Q4 w - - 6 40", [[d1, d2], [h8, g8], [d2, d1], [g8, h8]])
+	_expect(not white_line.is_empty(), "repetition line plays out")
+	var root: String = white_line.current
+	var history: Array = white_line.history
+	# Engine level: Qd2 now returns to a position the game has already seen.
+	var plain = SearchEngine.new()
+	plain.load_fen(root)
+	var with_history = SearchEngine.new()
+	with_history.load_fen_with_history(root, history)
+	var qd1 := 21 + 7 * 10 + 3
+	var qd2 := 21 + 6 * 10 + 3
+	var plain_score := _score_of(plain.root_move_scores(3, 5000), qd1, qd2)
+	var draw_score := _score_of(with_history.root_move_scores(3, 5000), qd1, qd2)
+	_expect(plain_score > 500, "without history Qd2 keeps White's winning score (%d)" % plain_score)
+	_expect(draw_score == 0, "with history Qd2 repeats the game and scores as a draw (%d)" % draw_score)
+	# Positions before the last irreversible move do not count: a halfmove clock
+	# of 0 at the root cuts the whole history out of the window.
+	var cut = SearchEngine.new()
+	cut.load_fen_with_history(root.replace(" w - - 10 ", " w - - 0 "), history)
+	var cut_score := _score_of(cut.root_move_scores(3, 5000), qd1, qd2)
+	_expect(cut_score > 500, "history before the last irreversible move is ignored (%d)" % cut_score)
+	# The winning side never walks back into a position from the game.
+	for getter in ["medium", "hard", "hint"]:
+		var chosen: Dictionary = OfflineAI.suggest_move(root, history) if getter == "hint" else OfflineAI.choose_move(root, getter, history)
+		var after = ChessGame.new()
+		after.load_fen(root)
+		after.play(chosen)
+		var repeats := false
+		for old in history:
+			if old.split(" ").slice(0, 4) == after.to_fen().split(" ").slice(0, 4):
+				repeats = true
+		_expect(not chosen.is_empty() and not repeats, "winning side avoids repeating a game position (%s)" % getter)
+	# Old call signatures still work.
+	_expect(_is_legal_in(root, OfflineAI.choose_move(root, "medium")), "choose_move still works without history")
+	_expect(_is_legal_in(root, OfflineAI.suggest_move(root)), "suggest_move still works without history")
+
+	# The losing side: Black can play Kg8 into a position the game has already seen.
+	var black_line := _play_line("7k/8/8/8/8/8/8/1K1Q4 b - - 6 40", [[h8, g8], [d1, d2], [g8, h8], [d2, d1]])
+	_expect(not black_line.is_empty(), "losing-side repetition line plays out")
+	var black_root: String = black_line.current
+	var black_history: Array = black_line.history
+	for difficulty in ["medium", "hard"]:
+		var escape := OfflineAI.choose_move(black_root, difficulty, black_history)
+		_expect(not escape.is_empty() and escape.from == h8 and escape.to == g8,
+			"losing side heads for the repetition draw on " + difficulty)
+	var lost := OfflineAI.evaluate_position(black_root, 300)
+	var drawn := OfflineAI.evaluate_position(black_root, 300, black_history)
+	_expect(lost > 500, "without history Black is lost (%d)" % lost)
+	_expect(absi(drawn) <= 10, "with history the available repetition evaluates as a draw (%d)" % drawn)
 
 
 func _test_professional_time_budget() -> void:

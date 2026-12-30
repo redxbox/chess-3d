@@ -41,26 +41,26 @@ func capture_when_ready() -> void:
 	for frame in 15:
 		await process_frame
 	var main := root.get_child(0)
-	var menu_overlay := main.get("_menu_overlay") as ColorRect
-	# One capture mode renders the style screen itself rather than the board, so
-	# the picker can be reviewed from CI instead of only on a device. It is taken
-	# before the menu comes down, because that is the screen the player sees when
-	# they tap the style button.
-	var show_picker := OS.get_environment("CHESS_PREVIEW_PICKER") == "1"
-	if show_picker:
-		if is_instance_valid(menu_overlay):
-			menu_overlay.hide()
-		if main.has_method("_open_theme_picker"):
-			main.call("_open_theme_picker")
-	elif is_instance_valid(menu_overlay):
-		menu_overlay.hide()
-	# The FPS readout is hidden too. The CI runner has no GPU, so its first
-	# frames land roughly a second apart and the counter settles on "1 FPS",
-	# which then became the number visible in every published preview. On a real
-	# device the label still works exactly as before.
-	var fps_label := main.get_node_or_null("UI/PerformanceReadout") as Label
-	if is_instance_valid(fps_label):
-		fps_label.hide()
+	# CHESS_PREVIEW_SCREEN picks what is captured: the board with its HUD (the
+	# default), or one of the interface screens for reviewing it from CI.
+	var screen := OS.get_environment("CHESS_PREVIEW_SCREEN")
+	if OS.get_environment("CHESS_PREVIEW_LANG") == "fa":
+		main.call("set_setting", "language", "fa")
+	var ui = main.get("app_ui")
+	if screen != "menu":
+		main.call("continue_game")
+	var fen := OS.get_environment("CHESS_PREVIEW_FEN")
+	if fen != "":
+		main.game.load_fen(fen)
+		main.call("_create_pieces")
+	if ui != null:
+		match screen:
+			"picker": ui.picker.open(main.BOARD_THEME_ORDER, main.PIECE_THEME_ORDER, main.board_theme, main.piece_theme)
+			"settings": ui.open_settings()
+			"setup": ui.open_match_setup()
+			"pause": ui.open_pause()
+			"learn": ui.open_learn()
+			"bare": ui.hud.hide()
 	# Pin the graphics preset rather than leaving it on AUTO. AUTO decides from
 	# the processor count and then re-decides from the measured frame rate, and
 	# on a software renderer the first frames land about a second apart while the

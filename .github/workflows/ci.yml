@@ -81,12 +81,15 @@ jobs:
               --resolution 1536x864 --script res://tools/capture_preview.gd
             test -s "build/preview/$name"
           done
-          # And the style screen itself, so the picker is reviewed in CI too.
-          CHESS_PREVIEW_PICKER=1 CHESS_PREVIEW_NAME=style-picker.png \
-            xvfb-run -a -s "-screen 0 1536x864x24" \
-            godot --path . --rendering-method gl_compatibility \
-            --resolution 1536x864 --script res://tools/capture_preview.gd
-          test -s "build/preview/style-picker.png"
+          # And the interface screens, so they are reviewed in CI too.
+          for screen in menu picker settings setup pause; do
+            CHESS_PREVIEW_SCREEN="$screen" CHESS_PREVIEW_NAME="screen-$screen.png" \
+              xvfb-run -a -s "-screen 0 1536x864x24" \
+              godot --path . --rendering-method gl_compatibility \
+              --resolution 1536x864 --script res://tools/capture_preview.gd
+            test -s "build/preview/screen-$screen.png"
+          done
+          cp build/preview/screen-picker.png build/preview/style-picker.png
           cp build/preview/classic-royal_wood.png build/preview/theme-showcase-preview.png
       - name: Upload visual preview
         uses: actions/upload-artifact@v4

@@ -16,6 +16,10 @@ const SOUND_STREAMS := {
 ## The set, the board and the frame are all generated procedurally; see
 ## src/render/titan_set.gd. No model files ship with the game.
 const TitanSet = preload("res://src/render/titan_set.gd")
+const SculptedSet = preload("res://src/render/sculpted_set.gd")
+const AppUi = preload("res://src/ui/app_ui.gd")
+const Strings = preload("res://src/ui/strings.gd")
+const UiKit = preload("res://src/ui/ui_kit.gd")
 const PlanarReflection = preload("res://src/render/planar_reflection.gd")
 const BOARD_SIZE := 8
 ## Where the camera rests: a low, close three-quarter view, looking at the
@@ -268,9 +272,6 @@ var decor_root := Node3D.new()
 var coordinates_root := Node3D.new()
 var captured_root := Node3D.new()
 var _mesh_cache: Dictionary = {}
-var _piece_ivory_material: Material
-var _piece_obsidian_material: Material
-var _piece_accent_material: Material
 var selected := Vector2i(-1, -1)
 var selected_moves: Array[Dictionary] = []
 var last_move: Dictionary = {}
@@ -293,7 +294,6 @@ var graphics_quality := "auto"
 var _auto_quality_override := ""
 var _low_fps_seconds := 0
 var _fps_accumulator := 0.0
-var _fps_label: Label
 var capture_effects_enabled := true
 var high_contrast_enabled := false
 var reduced_motion_enabled := false
@@ -306,31 +306,10 @@ var music_enabled := true
 var music_volume := 0.28
 var _sound_players: Dictionary = {}
 var _music_player: AudioStreamPlayer
-var _status_label: Label
-var _graphics_button: Button
-var _sound_button: Button
-var _music_button: Button
-var _clock_label: Label
-var _top_panel: HBoxContainer
-var _mode_button: Button
-var _menu_overlay: ColorRect
-var _continue_button: Button
-var _color_button: Button
-var _difficulty_button: Button
-var _language_button: Button
-var _ai_start_button: Button
-var _local_start_button: Button
-var _close_menu_button: Button
-var _history_label: RichTextLabel
-var _captured_label: Label
 var _game_over_dialog: AcceptDialog
 var _resign_dialog: ConfirmationDialog
 var _archive_window: Window
 var _archive_list: VBoxContainer
-var _accessibility_window: Window
-var _accessibility_buttons: Dictionary = {}
-var _tutorial_window: Window
-var _about_window: Window
 var _ui_theme := Theme.new()
 var _archived_current_game := false
 var _has_resumable_game := false
@@ -343,19 +322,6 @@ const PIECE_THEME_PATH := "user://piece_theme.txt"
 const BOARD_THEME_PATH := "user://board_theme.txt"
 var piece_theme := DEFAULT_PIECE_THEME
 var board_theme := DEFAULT_BOARD_THEME
-var _style_button: Button
-## The style picker is built once, the first time it is opened, and then only
-## relabelled: it holds 8 cards with ~20 child nodes each and rebuilding that on
-## every open would be the most expensive thing the menu does.
-var _theme_overlay: ColorRect
-var _theme_board_cards: Dictionary = {}
-var _theme_piece_cards: Dictionary = {}
-var _theme_apply_button: Button
-var _theme_preview_label: Label
-## Chosen but not yet applied. Nothing is written and the scene is not reloaded
-## until the player presses Apply, so they can browse all eight options first.
-var _theme_pick_board := DEFAULT_BOARD_THEME
-var _theme_pick_piece := DEFAULT_PIECE_THEME
 ## Guards the pending move animation so a scene rebuild can never leave
 ## animating_move stuck on true (which would freeze all board input).
 var _move_tween: Tween
@@ -363,15 +329,18 @@ var _move_finished_callback: Callable
 var _promotion_popup: PopupPanel
 ## Promotions change the piece kind, so the whole board is rebuilt for that move.
 var _needs_full_piece_rebuild := false
-## Left-hand HUD column, kept inset from notches and gesture bars.
-var _left_column_nodes: Array[Control] = []
-var _left_column_base: Dictionary = {}
 var _app_version := APP_VERSION_FALLBACK
 var _hint_move: Dictionary = {}
 var _hint_fen := ""
 var _hint_busy := false
 var _analysis_dialog: AcceptDialog
 var _analysis_busy := false
+var app_ui: AppUi
+var show_fps := false
+var _hud_touches := {}
+## Engine searches running on the worker pool; the scene waits for them before
+## it is freed so no task ever calls back into a deleted node.
+var _tasks: Array[int] = []
 
 
 func _ready() -> void:
@@ -501,9 +470,7 @@ var _reflection: Node
 
 
 func _setup_piece_materials() -> void:
-	_piece_ivory_material = TitanSet.piece_material(piece_theme, true)
-	_piece_obsidian_material = TitanSet.piece_material(piece_theme, false)
-	_piece_accent_material = TitanSet.accent_material(piece_theme)
+	SculptedSet.clear_cache()
 
 
 func _create_board() -> void:
@@ -620,10 +587,10 @@ func _rebuild_captured_display() -> void:
 			holder.position = Vector3(side * (5.45 + column * 0.6), -0.11, side * (-3.1 + row * 0.95) * -1.0)
 			holder.scale = Vector3.ONE * 0.72
 			var model := MeshInstance3D.new()
-			model.mesh = TitanSet.piece_mesh(_kind_for_code(code), 24)
-			model.set_surface_override_material(0, _body_material(code))
-			if model.mesh.get_surface_count() > 1:
-				model.set_surface_override_material(1, _piece_accent_material)
+			var captured_kind := _kind_for_code(code)
+			model.mesh = SculptedSet.piece_mesh(captured_kind)
+			model.material_override = _sculpted_material(code, captured_kind)
+			model.scale = Vector3.ONE * SculptedSet.SCALE
 			model.rotation.y = PI * 0.5 * side
 			holder.add_child(model)
 			captured_root.add_child(holder)
@@ -668,7 +635,7 @@ func _create_pieces() -> void:
 		for file in BOARD_SIZE:
 			var code: String = game.board[rank][file]
 			if code != "":
-				_add_piece(_kind_for_code(code), code, file, rank, _body_material(code), null)
+				_add_piece(_kind_for_code(code), code, file, rank, null, null)
 
 
 ## Reconciles the piece nodes with the current board without rebuilding all
@@ -685,7 +652,7 @@ func _sync_pieces() -> void:
 			var code: String = game.board[rank][file]
 			if not existing.has(square):
 				if code != "":
-					_add_piece(_kind_for_code(code), code, file, rank, _body_material(code), null)
+					_add_piece(_kind_for_code(code), code, file, rank, null, null)
 				continue
 			var node: Node3D = existing[square]
 			if code == "":
@@ -694,7 +661,7 @@ func _sync_pieces() -> void:
 			var kind := _kind_for_code(code)
 			if String(node.get_meta("kind", "")) != kind or String(node.get_meta("code", "")) != code:
 				node.queue_free()
-				_add_piece(kind, code, file, rank, _body_material(code), null)
+				_add_piece(kind, code, file, rank, null, null)
 			else:
 				node.name = _piece_node_name(kind, file, rank)
 				node.set_meta("square", square)
@@ -709,22 +676,15 @@ func _kind_for_code(code: String) -> String:
 	return String(PIECE_KINDS.get(code.to_lower(), "pawn"))
 
 
-func _body_material(code: String) -> Material:
-	return _piece_ivory_material if code == code.to_upper() else _piece_obsidian_material
+func _sculpted_material(code: String, kind: String) -> Material:
+	return SculptedSet.piece_material(piece_theme, code == code.to_upper(), kind, _effective_graphics_quality() != "low")
 
 
 func _piece_node_name(kind: String, file: int, rank: int) -> String:
 	return "%s_%d_%d" % [kind.capitalize(), file, rank]
 
 
-func _radial_segments() -> int:
-	match _effective_graphics_quality():
-		"low": return 24
-		"medium": return 36
-	return 48
-
-
-func _add_piece(kind: String, code: String, file: int, rank: int, body: Material, _accent: Material) -> void:
+func _add_piece(kind: String, code: String, file: int, rank: int, _body: Material = null, _accent: Material = null) -> void:
 	var is_white := code == code.to_upper()
 	var piece := Node3D.new()
 	piece.name = _piece_node_name(kind, file, rank)
@@ -735,308 +695,29 @@ func _add_piece(kind: String, code: String, file: int, rank: int, body: Material
 	pieces_root.add_child(piece)
 	var model := MeshInstance3D.new()
 	model.name = "Body"
-	model.mesh = TitanSet.piece_mesh(kind, _radial_segments())
-	model.set_surface_override_material(0, body)
-	if model.mesh.get_surface_count() > 1:
-		model.set_surface_override_material(1, _piece_accent_material)
+	model.mesh = SculptedSet.piece_mesh(kind)
+	model.material_override = _sculpted_material(code, kind)
 	model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	model.scale = Vector3.ONE * 1.12
+	model.scale = Vector3.ONE * SculptedSet.SCALE
 	# Every piece is modelled facing +Z. White sits on ranks 1-2 (positive Z in
 	# board space) and faces the far side, so it is turned half a revolution.
 	model.rotation.y = PI if is_white else 0.0
-	# The bishop's mitre slit is turned toward its own player, a little to the
-	# side, so it reads from the playing position.
-	if kind == "bishop":
-		model.rotation.y = 0.6 if is_white else PI + 0.6
 	piece.add_child(model)
 	piece.add_child(TitanSet.contact_shadow())
 
 
 func _create_ui() -> void:
-	# A single restrained sidebar groups secondary controls without competing
-	# with the board. It is inserted behind the scene title and all HUD controls.
-	var sidebar := PanelContainer.new()
-	sidebar.position = Vector2(14, 14)
-	sidebar.size = Vector2(208, 572)
-	sidebar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sidebar.add_theme_stylebox_override("panel", _glass_stylebox(14, Color(0.05, 0.06, 0.09, 0.62), Color(0.62, 0.55, 0.42, 0.30)))
-	$UI.add_child(sidebar)
-	$UI.move_child(sidebar, 0)
-	_register_left_column(sidebar)
-
-	_top_panel = HBoxContainer.new()
-	var panel := _top_panel
-	panel.add_theme_constant_override("separation", 6)
-	$UI.add_child(panel)
-	panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-
-	_status_label = Label.new()
-	_status_label.custom_minimum_size = Vector2(196, 44)
-	_status_label.add_theme_font_size_override("font_size", 20)
-	_status_label.add_theme_color_override("font_color", Color("e8c56a"))
-	panel.add_child(_status_label)
-
-	_clock_label = Label.new()
-	_clock_label.custom_minimum_size = Vector2(146, 44)
-	_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_clock_label.add_theme_font_size_override("font_size", 20)
-	_clock_label.add_theme_color_override("font_color", Color(0.90, 0.90, 0.92, 0.94))
-	panel.add_child(_clock_label)
-
-	_mode_button = Button.new()
-	_mode_button.text = "VS AI" if play_vs_ai else "LOCAL"
-	_mode_button.custom_minimum_size = Vector2(76, 42)
-	_mode_button.pressed.connect(_toggle_game_mode)
-	panel.add_child(_mode_button)
-
-	var clock_button := Button.new()
-	clock_button.text = "CLOCK"
-	clock_button.custom_minimum_size = Vector2(78, 42)
-	clock_button.pressed.connect(_toggle_clock)
-	panel.add_child(clock_button)
-
-	var camera_button := Button.new()
-	camera_button.text = "VIEW"
-	camera_button.custom_minimum_size = Vector2(72, 42)
-	camera_button.pressed.connect(_reset_camera)
-	panel.add_child(camera_button)
-
-	var haptic_button := Button.new()
-	haptic_button.text = "VIBE" if haptics_enabled else "VIBE OFF"
-	haptic_button.custom_minimum_size = Vector2(68, 42)
-	haptic_button.pressed.connect(_toggle_haptics.bind(haptic_button))
-	panel.add_child(haptic_button)
-
-	var undo_button := Button.new()
-	undo_button.text = "UNDO"
-	undo_button.custom_minimum_size = Vector2(78, 42)
-	undo_button.pressed.connect(_undo)
-	panel.add_child(undo_button)
-
-	var hint_button := Button.new()
-	hint_button.text = "HINT"
-	hint_button.custom_minimum_size = Vector2(72, 42)
-	hint_button.pressed.connect(_request_hint)
-	panel.add_child(hint_button)
-
-	var new_button := Button.new()
-	new_button.text = "NEW"
-	new_button.custom_minimum_size = Vector2(78, 42)
-	new_button.pressed.connect(_new_game)
-	panel.add_child(new_button)
-
-	var menu_button := Button.new()
-	menu_button.text = "MENU"
-	menu_button.custom_minimum_size = Vector2(76, 42)
-	menu_button.pressed.connect(_show_main_menu)
-	panel.add_child(menu_button)
-
-	_graphics_button = Button.new()
-	_graphics_button.position = Vector2(28, 66)
-	_graphics_button.size = Vector2(112, 36)
-	_graphics_button.pressed.connect(_cycle_graphics_quality)
-	$UI.add_child(_graphics_button)
-	_register_left_column(_graphics_button)
-	_update_graphics_button()
-
-	_sound_button = Button.new()
-	_sound_button.position = Vector2(28, 108)
-	_sound_button.size = Vector2(112, 36)
-	_sound_button.pressed.connect(_toggle_sound)
-	$UI.add_child(_sound_button)
-	_register_left_column(_sound_button)
-	_update_sound_button()
-
-	_music_button = Button.new()
-	_music_button.position = Vector2(28, 150)
-	_music_button.size = Vector2(112, 36)
-	_music_button.pressed.connect(_toggle_music)
-	$UI.add_child(_music_button)
-	_register_left_column(_music_button)
-	_update_music_button()
-
-	for child in panel.get_children():
-		if child is Button:
-			_style_hud_button(child)
-	for button in [_graphics_button, _sound_button, _music_button]:
-		_style_hud_button(button)
-
-	_fps_label = Label.new()
-	_fps_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_fps_label.offset_left = -145.0
-	_fps_label.offset_top = -48.0
-	_fps_label.offset_right = -20.0
-	_fps_label.offset_bottom = -18.0
-	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_fps_label.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82, 0.90))
-	_fps_label.add_theme_font_size_override("font_size", 15)
-	# Named so the automated capture harness can hide it: on the software
-	# renderer CI uses, the very first frames land about a second apart, so the
-	# readout froze on "1 FPS" and that is what ended up in the screenshot.
-	_fps_label.name = "PerformanceReadout"
-	$UI.add_child(_fps_label)
-	_create_main_menu()
+	Strings.lang = language
+	app_ui = AppUi.new()
+	$UI.add_child(app_ui)
+	app_ui.setup(self)
+	app_ui.menu.set_version("v" + _version_label())
+	app_ui.hud.fps_label.visible = show_fps
 	_create_game_panels()
-
-
-func _style_hud_button(button: Button) -> void:
-	# Glassmorphic: a translucent dark fill, a hairline border that catches the
-	# warm key light, and a gold accent on hover and press. Without the explicit
-	# styleboxes a themed Button falls back to the default project theme, which
-	# is opaque and ignores these colours entirely.
-	var normal := _glass_stylebox(8, Color(0.07, 0.08, 0.11, 0.60), Color(0.58, 0.60, 0.68, 0.42))
-	var active := _glass_stylebox(8, Color(0.17, 0.13, 0.09, 0.78), Color("d4af37"))
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", active)
-	button.add_theme_stylebox_override("pressed", active)
-	button.add_theme_stylebox_override("focus", active)
-	button.add_theme_stylebox_override("disabled", normal)
-	button.add_theme_color_override("font_color", Color(0.93, 0.92, 0.88, 0.96))
-	button.add_theme_color_override("font_hover_color", Color("f6e7c4"))
-	button.add_theme_color_override("font_pressed_color", Color("f6e7c4"))
-	button.add_theme_color_override("font_focus_color", Color("f6e7c4"))
-	button.add_theme_color_override("font_disabled_color", Color(0.55, 0.56, 0.60, 0.7))
-
-
-## One translucent panel used by the sidebar, the HUD buttons and the move
-## history, so the whole overlay reads as one glass layer over the board.
-func _glass_stylebox(radius: int, fill: Color, border: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(radius)
-	# A light top edge and a dark bottom edge fake the specular streak a real
-	# glass bevel would give, which is most of what sells the material.
-	style.shadow_color = Color(0, 0, 0, 0.35)
-	style.shadow_size = 6
-	return style
-
-
-func _create_main_menu() -> void:
-	_menu_overlay = ColorRect.new()
-	_menu_overlay.color = Color(0.025, 0.035, 0.055, 0.94)
-	$UI.add_child(_menu_overlay)
-	_menu_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_menu_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	var center := CenterContainer.new()
-	_menu_overlay.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(620, 680)
-	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.045, 0.052, 0.07, 0.98)
-	panel_style.border_color = Color(0.55, 0.39, 0.2, 0.85)
-	panel_style.set_border_width_all(2)
-	panel_style.set_corner_radius_all(18)
-	panel_style.content_margin_left = 34
-	panel_style.content_margin_right = 34
-	panel_style.content_margin_top = 24
-	panel_style.content_margin_bottom = 20
-	panel.add_theme_stylebox_override("panel", panel_style)
-	center.add_child(panel)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 10)
-	panel.add_child(content)
-
-	var title := Label.new()
-	title.text = "♜  CHESS 3D  ♖"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 40)
-	title.add_theme_color_override("font_color", Color("e6cb8c"))
-	content.add_child(title)
-	var subtitle := Label.new()
-	subtitle.text = "THE CLASSIC GAME • REIMAGINED"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 14)
-	subtitle.add_theme_color_override("font_color", Color(0.66, 0.7, 0.78))
-	content.add_child(subtitle)
-	var rule := HSeparator.new()
-	rule.add_theme_constant_override("separation", 8)
-	content.add_child(rule)
-
-	var settings_title := Label.new()
-	settings_title.text = "MATCH SETUP"
-	settings_title.add_theme_font_size_override("font_size", 14)
-	settings_title.add_theme_color_override("font_color", Color("c5a96b"))
-	content.add_child(settings_title)
-	var settings := GridContainer.new()
-	settings.columns = 4
-	settings.add_theme_constant_override("h_separation", 10)
-	content.add_child(settings)
-	_color_button = _menu_button("PLAY AS: " + ("WHITE" if human_color == ChessRules.WHITE else "BLACK"), _cycle_player_color, Vector2(130, 50))
-	settings.add_child(_color_button)
-	_difficulty_button = _menu_button("AI: " + ai_difficulty.to_upper(), _cycle_ai_difficulty, Vector2(130, 50))
-	settings.add_child(_difficulty_button)
-	_language_button = _menu_button("ENGLISH", _cycle_language, Vector2(130, 50))
-	settings.add_child(_language_button)
-	_style_button = _menu_button(_text("style"), _open_theme_picker, Vector2(130, 50))
-	settings.add_child(_style_button)
-
-	var play_title := Label.new()
-	play_title.text = "PLAY"
-	play_title.add_theme_font_size_override("font_size", 14)
-	play_title.add_theme_color_override("font_color", Color("c5a96b"))
-	content.add_child(play_title)
-	_continue_button = _menu_button("▶  CONTINUE MATCH", _continue_game)
-	content.add_child(_continue_button)
-	_ai_start_button = _menu_button("♟  NEW MATCH VS COMPUTER", _start_ai_game)
-	content.add_child(_ai_start_button)
-	_local_start_button = _menu_button("♙  LOCAL TWO PLAYERS", _start_local_game)
-	content.add_child(_local_start_button)
-
-	var tools := HBoxContainer.new()
-	tools.add_theme_constant_override("separation", 10)
-	tools.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_child(tools)
-	tools.add_child(_menu_button("ARCHIVE", _show_archive, Vector2(170, 48)))
-	tools.add_child(_menu_button("ACCESSIBILITY", _show_accessibility, Vector2(190, 48)))
-	_close_menu_button = _menu_button("RETURN TO BOARD", _continue_game, Vector2(190, 48))
-	tools.add_child(_close_menu_button)
-
-	var version := Label.new()
-	version.text = "ANDROID • OFFLINE • " + _version_label()
-	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	version.add_theme_font_size_override("font_size", 13)
-	version.add_theme_color_override("font_color", Color(0.48, 0.52, 0.61, 1))
-	content.add_child(version)
-	_apply_language()
-	_menu_overlay.hide()
+	app_ui.apply_language()
 
 
 func _create_game_panels() -> void:
-	var history_panel := PanelContainer.new()
-	history_panel.position = Vector2(24, 198)
-	history_panel.size = Vector2(188, 240)
-	history_panel.add_theme_stylebox_override("panel", _glass_stylebox(12, Color(0.05, 0.06, 0.09, 0.58), Color(0.55, 0.58, 0.66, 0.34)))
-	$UI.add_child(history_panel)
-	_register_left_column(history_panel)
-	_history_label = RichTextLabel.new()
-	_history_label.bbcode_enabled = true
-	_history_label.fit_content = false
-	_history_label.scroll_following = true
-	_history_label.add_theme_font_size_override("normal_font_size", 16)
-	history_panel.add_child(_history_label)
-	_update_move_history()
-
-	_captured_label = Label.new()
-	_captured_label.position = Vector2(24, 448)
-	_captured_label.size = Vector2(190, 66)
-	_captured_label.add_theme_font_size_override("font_size", 17)
-	$UI.add_child(_captured_label)
-	_register_left_column(_captured_label)
-	_update_captured_pieces()
-
-	var resign_button := Button.new()
-	resign_button.text = "RESIGN"
-	resign_button.position = Vector2(24, 526)
-	resign_button.size = Vector2(104, 38)
-	_style_hud_button(resign_button)
-	resign_button.pressed.connect(_request_resign)
-	$UI.add_child(resign_button)
-	_register_left_column(resign_button)
-
 	_game_over_dialog = AcceptDialog.new()
 	_game_over_dialog.title = "GAME OVER"
 	_game_over_dialog.min_size = Vector2i(460, 240)
@@ -1080,56 +761,8 @@ func _create_game_panels() -> void:
 	scroll.add_child(_archive_list)
 	$UI.add_child(_archive_window)
 
-	_accessibility_window = Window.new()
-	_accessibility_window.title = "ACCESSIBILITY"
-	_accessibility_window.size = Vector2i(560, 650)
-	_accessibility_window.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
-	_accessibility_window.close_requested.connect(_accessibility_window.hide)
-	var accessibility_list := VBoxContainer.new()
-	accessibility_list.add_theme_constant_override("separation", 14)
-	_accessibility_window.add_child(accessibility_list)
-	accessibility_list.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for setting in ["contrast", "colorblind", "motion", "coordinates", "text"]:
-		var button := Button.new()
-		button.custom_minimum_size = Vector2(500, 68)
-		button.pressed.connect(_toggle_accessibility.bind(setting))
-		accessibility_list.add_child(button)
-		_accessibility_buttons[setting] = button
-	var tutorial_button := Button.new()
-	tutorial_button.text = "HOW TO PLAY"
-	tutorial_button.custom_minimum_size = Vector2(500, 68)
-	tutorial_button.pressed.connect(_show_tutorial)
-	accessibility_list.add_child(tutorial_button)
-	var about_button := Button.new()
-	about_button.text = "ABOUT & LICENSES"
-	about_button.custom_minimum_size = Vector2(500, 68)
-	about_button.pressed.connect(_show_about)
-	accessibility_list.add_child(about_button)
-	$UI.add_child(_accessibility_window)
-	_create_information_windows()
-	_update_accessibility_buttons()
 	_apply_language()
 	_apply_accessibility()
-
-
-func _menu_button(text: String, callback: Callable, minimum_size := Vector2(540, 58)) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.custom_minimum_size = minimum_size
-	button.add_theme_font_size_override("font_size", 17)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.085, 0.095, 0.12, 0.96)
-	normal.border_color = Color(0.26, 0.28, 0.34, 1)
-	normal.set_border_width_all(1)
-	normal.set_corner_radius_all(8)
-	button.add_theme_stylebox_override("normal", normal)
-	var hover := normal.duplicate()
-	hover.bg_color = Color(0.18, 0.14, 0.11, 1)
-	hover.border_color = Color("d1ae68")
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", hover)
-	button.pressed.connect(callback)
-	return button
 
 
 func _text(key: String) -> String:
@@ -1176,355 +809,51 @@ func _load_board_theme() -> void:
 	if board_theme not in BOARD_THEME_ORDER: board_theme = DEFAULT_BOARD_THEME
 
 
-## Opens the style screen. The board and the piece set are chosen
-## independently, on separate rows of thumbnails, the way a shop shows a set:
-## four boards, four sets of pieces, any combination of the two.
-func _open_theme_picker() -> void:
-	if not is_instance_valid(_theme_overlay):
-		_build_theme_picker()
-	_theme_pick_board = board_theme
-	_theme_pick_piece = piece_theme
-	_refresh_theme_picker()
-	_theme_overlay.show()
-	# The menu pauses the tree, and this screen is opened from the menu, so it has
-	# to keep processing while paused or its buttons would not react.
-	_theme_overlay.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
-
-
-func _build_theme_picker() -> void:
-	_theme_overlay = ColorRect.new()
-	_theme_overlay.color = Color(0.02, 0.028, 0.045, 0.97)
-	$UI.add_child(_theme_overlay)
-	_theme_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_theme_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	var center := CenterContainer.new()
-	_theme_overlay.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	# Sized from the wider of the two rows rather than from a fixed number: five
-	# piece sets and four boards, and the piece row is the wider of the two.
-	var cards := maxi(BOARD_THEME_ORDER.size(), PIECE_THEME_ORDER.size())
-	panel.custom_minimum_size = Vector2(190.0 + 218.0 * float(cards), 0)
-	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.04, 0.048, 0.066, 0.99)
-	panel_style.border_color = Color(0.55, 0.39, 0.2, 0.85)
-	panel_style.set_border_width_all(2)
-	panel_style.set_corner_radius_all(18)
-	panel_style.content_margin_left = 30
-	panel_style.content_margin_right = 30
-	panel_style.content_margin_top = 22
-	panel_style.content_margin_bottom = 20
-	panel.add_theme_stylebox_override("panel", panel_style)
-	center.add_child(panel)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 8)
-	panel.add_child(content)
-
-	var title := Label.new()
-	title.name = "Title"
-	title.text = _text("select_style")
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", Color("e6cb8c"))
-	content.add_child(title)
-	var subtitle := Label.new()
-	subtitle.name = "Subtitle"
-	subtitle.text = _text("style_subtitle")
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 14)
-	subtitle.add_theme_color_override("font_color", Color(0.66, 0.7, 0.78))
-	content.add_child(subtitle)
-	var rule := HSeparator.new()
-	rule.add_theme_constant_override("separation", 10)
-	content.add_child(rule)
-
-	var board_header := Label.new()
-	board_header.name = "BoardHeader"
-	board_header.text = _text("board_theme")
-	board_header.add_theme_font_size_override("font_size", 14)
-	board_header.add_theme_color_override("font_color", Color("c5a96b"))
-	content.add_child(board_header)
-	var board_row := GridContainer.new()
-	board_row.name = "BoardRow"
-	board_row.columns = BOARD_THEME_ORDER.size()
-	board_row.add_theme_constant_override("h_separation", 12)
-	content.add_child(board_row)
-	for id in BOARD_THEME_ORDER:
-		var card := _theme_board_card(id)
-		board_row.add_child(card)
-		_theme_board_cards[id] = card
-
-	var piece_header := Label.new()
-	piece_header.name = "PieceHeader"
-	piece_header.text = _text("piece_theme")
-	piece_header.add_theme_font_size_override("font_size", 14)
-	piece_header.add_theme_color_override("font_color", Color("c5a96b"))
-	content.add_child(piece_header)
-	var piece_row := GridContainer.new()
-	piece_row.name = "PieceRow"
-	piece_row.columns = PIECE_THEME_ORDER.size()
-	piece_row.add_theme_constant_override("h_separation", 12)
-	content.add_child(piece_row)
-	for id in PIECE_THEME_ORDER:
-		var card := _theme_piece_card(id)
-		piece_row.add_child(card)
-		_theme_piece_cards[id] = card
-
-	_theme_preview_label = Label.new()
-	_theme_preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_theme_preview_label.add_theme_font_size_override("font_size", 13)
-	_theme_preview_label.add_theme_color_override("font_color", Color(0.62, 0.66, 0.74))
-	content.add_child(_theme_preview_label)
-
-	var footer := HBoxContainer.new()
-	footer.add_theme_constant_override("separation", 12)
-	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_child(footer)
-	var back := _menu_button(_text("back"), _close_theme_picker, Vector2(190, 52))
-	back.name = "Back"
-	footer.add_child(back)
-	_theme_apply_button = _menu_button(_text("apply_style"), _apply_theme_selection, Vector2(250, 52))
-	footer.add_child(_theme_apply_button)
-	_theme_overlay.hide()
-
-
-## One board thumbnail: a miniature 4x4 of the theme's own two squares inside a
-## frame drawn in that theme's apron colour, with the inlay metal as the border.
-## It is built from the live palette rather than a baked image, so a board theme
-## can never show a swatch that does not match what the scene renders.
-func _theme_board_card(id: String) -> Button:
-	var data: Dictionary = BOARD_THEMES[id]
-	var card := Button.new()
-	card.custom_minimum_size = Vector2(205, 168)
-	card.focus_mode = Control.FOCUS_NONE
-	card.pressed.connect(_on_board_card_pressed.bind(id))
-	var box := VBoxContainer.new()
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	box.offset_left = 10
-	box.offset_top = 10
-	box.offset_right = -10
-	box.offset_bottom = -8
-	box.add_theme_constant_override("separation", 6)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	card.add_child(box)
-	var frame := PanelContainer.new()
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var frame_style := StyleBoxFlat.new()
-	frame_style.bg_color = data.apron
-	frame_style.border_color = data.trim
-	frame_style.set_border_width_all(3)
-	frame_style.set_corner_radius_all(4)
-	frame_style.set_content_margin_all(4)
-	frame.add_theme_stylebox_override("panel", frame_style)
-	box.add_child(frame)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(grid)
-	for row in 4:
-		for column in 4:
-			var square := ColorRect.new()
-			square.color = data.light_square if (row + column) % 2 == 0 else data.dark_square
-			square.custom_minimum_size = Vector2(22, 22)
-			square.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			grid.add_child(square)
-	var name := Label.new()
-	name.name = "Name"
-	name.text = String(data.label)
-	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.add_theme_font_size_override("font_size", 12)
-	name.add_theme_color_override("font_color", Color(0.84, 0.86, 0.9))
-	box.add_child(name)
-	return card
-
-
-## One piece thumbnail: the two armies side by side, with the trim metal as the
-## rule underneath them. Named after the materials, not "style 2", because the
-## point of the row is that these are four different sets of pieces.
-func _theme_piece_card(id: String) -> Button:
-	var data: Dictionary = PIECE_THEMES[id]
-	var card := Button.new()
-	card.custom_minimum_size = Vector2(205, 148)
-	card.focus_mode = Control.FOCUS_NONE
-	card.pressed.connect(_on_piece_card_pressed.bind(id))
-	var box := VBoxContainer.new()
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	box.offset_left = 10
-	box.offset_top = 10
-	box.offset_right = -10
-	box.offset_bottom = -8
-	box.add_theme_constant_override("separation", 6)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	card.add_child(box)
-	var armies := HBoxContainer.new()
-	armies.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	armies.alignment = BoxContainer.ALIGNMENT_CENTER
-	armies.add_theme_constant_override("separation", 0)
-	box.add_child(armies)
-	# Two tall rectangles read as the two armies at thumbnail size, and the
-	# rounded top edge is what makes them read as pieces rather than as swatches.
-	for colour in [data.light, data.dark]:
-		var swatch := PanelContainer.new()
-		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var swatch_style := StyleBoxFlat.new()
-		swatch_style.bg_color = colour
-		swatch_style.set_corner_radius_all(9)
-		swatch_style.corner_radius_top_left = 22
-		swatch_style.corner_radius_top_right = 22
-		swatch_style.set_border_width_all(1)
-		swatch_style.border_color = Color(0, 0, 0, 0.25)
-		swatch.add_theme_stylebox_override("panel", swatch_style)
-		swatch.custom_minimum_size = Vector2(46, 62)
-		armies.add_child(swatch)
-	var inlay := ColorRect.new()
-	inlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	inlay.color = data.accent
-	inlay.custom_minimum_size = Vector2(92, 7)
-	inlay.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	box.add_child(inlay)
-	var name := Label.new()
-	name.name = "Name"
-	name.text = String(data.label)
-	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.add_theme_font_size_override("font_size", 12)
-	name.add_theme_color_override("font_color", Color(0.84, 0.86, 0.9))
-	box.add_child(name)
-	return card
-
-
-func _on_board_card_pressed(id: String) -> void:
-	_theme_pick_board = id
-	_refresh_theme_picker()
-
-
-func _on_piece_card_pressed(id: String) -> void:
-	_theme_pick_piece = id
-	_refresh_theme_picker()
-
-
-## Paints the current picks. A selected card gets a two-pixel gold border and a
-## lighter fill, which is the only state the screen has: there is no separate
-## hover state, because on a phone the hover never shows.
-func _refresh_theme_picker() -> void:
-	if not is_instance_valid(_theme_overlay):
-		return
-	for id in _theme_board_cards:
-		_style_theme_card(_theme_board_cards[id], id == _theme_pick_board, BOARD_THEMES[id].apron)
-	for id in _theme_piece_cards:
-		_style_theme_card(_theme_piece_cards[id], id == _theme_pick_piece, Color(0.075, 0.085, 0.11))
-	if is_instance_valid(_theme_preview_label):
-		_theme_preview_label.text = _text("style_preview") % [
-			String(BOARD_THEMES[_theme_pick_board].label),
-			String(PIECE_THEMES[_theme_pick_piece].label),
-		]
-	if is_instance_valid(_theme_apply_button):
-		var changed := _theme_pick_board != board_theme or _theme_pick_piece != piece_theme
-		_theme_apply_button.disabled = not changed
-
-
-func _style_theme_card(card: Button, selected: bool, fill: Color) -> void:
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = fill.lightened(0.05) if selected else Color(0.055, 0.063, 0.082)
-	normal.border_color = Color("e0bd71") if selected else Color(0.28, 0.32, 0.38, 0.7)
-	normal.set_border_width_all(2 if selected else 1)
-	normal.set_corner_radius_all(12)
-	normal.set_content_margin_all(4)
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = fill.lightened(0.10) if selected else Color(0.08, 0.09, 0.115)
-	card.add_theme_stylebox_override("normal", normal)
-	card.add_theme_stylebox_override("hover", hover)
-	card.add_theme_stylebox_override("pressed", hover)
-	card.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-
-
-func _close_theme_picker() -> void:
-	if is_instance_valid(_theme_overlay):
-		_theme_overlay.hide()
-
-
 ## Writes both choices and rebuilds the scene, which is the only way the board
 ## meshes and the piece materials pick up a new palette - they are built once in
 ## _create_board() / _setup_piece_materials(). The game is saved first, because
 ## the autosave runs on a timer and up to five seconds of moves would otherwise
 ## be lost when the fresh scene reads it back.
-func _apply_theme_selection() -> void:
+## Writes both choices and rebuilds the scene, which is the only way the board
+## meshes and the piece materials pick up a new palette. The game is saved
+## first so no moves are lost when the fresh scene reads the autosave back.
+func apply_styles(board_id: String, piece_id: String) -> void:
 	var board_file := FileAccess.open(BOARD_THEME_PATH, FileAccess.WRITE)
-	if board_file: board_file.store_string(_theme_pick_board)
+	if board_file: board_file.store_string(board_id)
 	var piece_file := FileAccess.open(PIECE_THEME_PATH, FileAccess.WRITE)
-	if piece_file: piece_file.store_string(_theme_pick_piece)
-	board_theme = _theme_pick_board
-	piece_theme = _theme_pick_piece
+	if piece_file: piece_file.store_string(piece_id)
+	board_theme = board_id
+	piece_theme = piece_id
 	_save_autosave()
 	_cancel_move_animation()
+	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 
-func _cycle_language() -> void:
-	language = "fa" if language == "en" else "en"
-	_apply_language()
-	_save_autosave()
-
-
 func _apply_language() -> void:
-	if is_instance_valid(_menu_overlay):
-		_menu_overlay.layout_direction = Control.LAYOUT_DIRECTION_RTL if language == "fa" else Control.LAYOUT_DIRECTION_LTR
-	if is_instance_valid(_language_button): _language_button.text = _text("language")
-	if is_instance_valid(_style_button): _style_button.text = _text("style")
-	if is_instance_valid(_continue_button): _continue_button.text = _text("continue")
-	if is_instance_valid(_ai_start_button): _ai_start_button.text = _text("new_ai")
-	if is_instance_valid(_local_start_button): _local_start_button.text = _text("local")
-	if is_instance_valid(_close_menu_button): _close_menu_button.text = _text("close")
-	if is_instance_valid(_color_button): _color_button.text = _text("play_as") + _text("white" if human_color == ChessRules.WHITE else "black")
-	if is_instance_valid(_difficulty_button): _difficulty_button.text = _text("level") + _text(ai_difficulty)
-	if is_instance_valid(_game_over_dialog): _game_over_dialog.title = _text("game_over")
+	Strings.lang = language
+	if is_instance_valid(app_ui): app_ui.apply_language()
+	if is_instance_valid(_game_over_dialog):
+		_game_over_dialog.title = _text("game_over")
+		_game_over_dialog.ok_button_text = Strings.t("main_menu")
+		for child in _game_over_dialog.get_children(true):
+			pass
 	if is_instance_valid(_resign_dialog): _resign_dialog.dialog_text = _text("resign_confirm")
 	_update_status()
 	_update_move_history()
 	_update_captured_pieces()
 
 
-func _cycle_player_color() -> void:
-	human_color = ChessRules.BLACK if human_color == ChessRules.WHITE else ChessRules.WHITE
-	_color_button.text = _text("play_as") + _text("white" if human_color == ChessRules.WHITE else "black")
-
-
-func _cycle_ai_difficulty() -> void:
-	var levels := ["easy", "medium", "hard", "professional"]
-	ai_difficulty = levels[(levels.find(ai_difficulty) + 1) % levels.size()]
-	_difficulty_button.text = _text("level") + _text(ai_difficulty)
-
-
 func _update_move_history() -> void:
-	if not is_instance_valid(_history_label):
-		return
-	var text := "[color=#d8bd82][font_size=20]%s[/font_size][/color]\n\n" % _text("moves")
-	for index in game.move_notation.size():
-		if index % 2 == 0:
-			text += "%d. " % (index / 2 + 1)
-		text += game.move_notation[index] + ("\n" if index % 2 == 1 else "    ")
-	_history_label.text = text
-	_history_label.scroll_to_line(maxi(0, game.move_notation.size() / 2 - 1))
+	if is_instance_valid(app_ui):
+		app_ui.hud.set_moves(game.move_notation)
 
 
 func _update_captured_pieces() -> void:
 	var captured_count: int = game.captured_by_white.size() + game.captured_by_black.size()
 	if captured_count != captured_root.get_child_count() or captured_count == 0:
 		_rebuild_captured_display()
-	if not is_instance_valid(_captured_label):
-		return
-	var symbols := {"p": "♟", "n": "♞", "b": "♝", "r": "♜", "q": "♛", "P": "♙", "N": "♘", "B": "♗", "R": "♖", "Q": "♕"}
-	var white_captures := ""
-	var black_captures := ""
-	for piece in game.captured_by_white:
-		white_captures += symbols.get(piece, piece) + " "
-	for piece in game.captured_by_black:
-		black_captures += symbols.get(piece, piece) + " "
-	_captured_label.text = _text("white_captured") + (white_captures if white_captures != "" else "—") + "\n" + _text("black_captured") + (black_captures if black_captures != "" else "—")
-	_captured_label.layout_direction = Control.LAYOUT_DIRECTION_RTL if language == "fa" else Control.LAYOUT_DIRECTION_LTR
+	_update_player_cards()
 
 
 func _request_resign() -> void:
@@ -1550,56 +879,6 @@ func _show_game_over_if_needed() -> void:
 	_haptic(80)
 
 
-func _create_information_windows() -> void:
-	_tutorial_window = _information_window("HOW TO PLAY", "[font_size=24][b]QUICK START[/b][/font_size]\n\n1. Tap one of your pieces. Legal destinations light up.\n\n2. Tap a highlighted square to move. Dragging also works.\n\n3. Protect your king: orange/red means check. The game detects checkmate, stalemate, repetition and draw rules automatically.\n\n4. Pinch to zoom, drag empty space to orbit, and use FLIP or RESET for the camera.\n\n5. Open MENU to choose AI strength, clocks, graphics, archive, sound and accessibility.")
-	_about_window = _information_window("ABOUT & LICENSES", "[font_size=24][b]Chess 3D  •  Version " + _version_label() + "[/b][/font_size]\n\nAn offline-first 3D chess game made with Godot. No account, advertising, analytics or network connection is required.\n\n[b]ENGINE[/b]\nGodot Engine is available under the MIT License. Copyright © 2014-present Godot Engine contributors; copyright © 2007-2014 Juan Linietsky, Ariel Manzur.\n\n[b]GAME CONTENT[/b]\nCode, procedural models, interface and generated local audio in this repository are original project assets. Chess rules are public domain.\n\nOpen-source license text is distributed with the source repository.")
-
-
-func _information_window(title: String, content: String) -> Window:
-	var window := Window.new()
-	window.title = title
-	window.size = Vector2i(720, 620)
-	window.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
-	window.close_requested.connect(window.hide)
-	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 12)
-	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layout.offset_left = 24
-	layout.offset_top = 20
-	layout.offset_right = -24
-	layout.offset_bottom = -20
-	window.add_child(layout)
-	var text := RichTextLabel.new()
-	text.bbcode_enabled = true
-	text.fit_content = false
-	text.text = content
-	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	text.add_theme_font_size_override("normal_font_size", 20)
-	layout.add_child(text)
-	var close_button := Button.new()
-	close_button.text = "CLOSE"
-	close_button.custom_minimum_size = Vector2(0, 58)
-	close_button.pressed.connect(window.hide)
-	layout.add_child(close_button)
-	$UI.add_child(window)
-	return window
-
-
-func _show_tutorial() -> void:
-	_accessibility_window.hide()
-	_tutorial_window.popup_centered()
-
-
-func _show_about() -> void:
-	_accessibility_window.hide()
-	_about_window.popup_centered()
-
-
-func _show_accessibility() -> void:
-	_update_accessibility_buttons()
-	_accessibility_window.popup_centered()
-
-
 func _toggle_accessibility(setting: String) -> void:
 	match setting:
 		"contrast": high_contrast_enabled = not high_contrast_enabled
@@ -1608,17 +887,7 @@ func _toggle_accessibility(setting: String) -> void:
 		"coordinates": coordinates_enabled = not coordinates_enabled
 		"text": large_text_enabled = not large_text_enabled
 	_apply_accessibility()
-	_update_accessibility_buttons()
 	_save_autosave()
-
-
-func _update_accessibility_buttons() -> void:
-	if _accessibility_buttons.is_empty(): return
-	_accessibility_buttons.contrast.text = "HIGH CONTRAST: " + ("ON" if high_contrast_enabled else "OFF")
-	_accessibility_buttons.colorblind.text = "COLORBLIND PALETTE: " + ("ON" if colorblind_enabled else "OFF")
-	_accessibility_buttons.motion.text = "REDUCED MOTION: " + ("ON" if reduced_motion_enabled else "OFF")
-	_accessibility_buttons.coordinates.text = "BOARD COORDINATES: " + ("ON" if coordinates_enabled else "OFF")
-	_accessibility_buttons.text.text = "LARGE TEXT: " + ("ON" if large_text_enabled else "OFF")
 
 
 func _apply_accessibility() -> void:
@@ -1632,33 +901,13 @@ func _apply_accessibility() -> void:
 		_board_material.set_shader_parameter("light_square", light_square)
 		_board_material.set_shader_parameter("dark_square", dark_square)
 	coordinates_root.visible = coordinates_enabled
-	_ui_theme.default_font_size = 21 if large_text_enabled else 16
-	_apply_theme_recursive($UI)
+	_ui_theme = UiKit.build_theme(1.25 if large_text_enabled else 1.0)
+	for node in [_game_over_dialog, _analysis_dialog, _resign_dialog, _archive_window, _promotion_popup]:
+		if is_instance_valid(node):
+			node.theme = _ui_theme
+	if is_instance_valid(app_ui):
+		app_ui.set_text_scale(1.25 if large_text_enabled else 1.0)
 	_draw_highlights()
-
-
-## Walks the whole UI tree so late-created controls (archive rows, the promotion
-## picker) inherit the shared theme and the large-text scale as well.
-func _apply_theme_recursive(node: Node) -> void:
-	if node is Control:
-		var control := node as Control
-		# Capture the base font size before the shared theme is attached,
-		# otherwise repeated passes would compound the scale.
-		_apply_text_scale(control)
-		control.theme = _ui_theme
-	for child in node.get_children():
-		_apply_theme_recursive(child)
-
-
-func _apply_text_scale(control: Control) -> void:
-	if not (control is Label or control is Button or control is RichTextLabel):
-		return
-	var font_key := "normal_font_size" if control is RichTextLabel else "font_size"
-	if not control.has_meta("_base_font_size"):
-		control.set_meta("_base_font_size", control.get_theme_font_size(font_key))
-	var base_size: int = control.get_meta("_base_font_size")
-	var scale := 1.3 if large_text_enabled else 1.0
-	control.add_theme_font_size_override(font_key, maxi(10, int(round(base_size * scale))))
 
 
 func _version_label() -> String:
@@ -1720,7 +969,7 @@ func _load_archived_game(entry: Dictionary) -> void:
 	_archived_current_game = true
 	_has_resumable_game = true
 	_archive_window.hide()
-	_menu_overlay.hide()
+	if is_instance_valid(app_ui): app_ui.hide_menu()
 	get_tree().paused = false
 	_cancel_move_animation()
 	ai_generation += 1
@@ -1760,26 +1009,22 @@ func _archive_completed_game() -> void:
 
 
 func _show_main_menu() -> void:
-	if not is_instance_valid(_menu_overlay):
+	if not is_instance_valid(app_ui):
 		return
 	_hide_secondary_windows()
-	_continue_button.disabled = not _has_resumable_game and game.move_notation.is_empty()
-	_menu_overlay.show()
+	app_ui.show_menu(_has_resumable_game or not game.move_notation.is_empty())
 	get_tree().paused = true
-	_menu_overlay.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
 
 
 func _hide_secondary_windows() -> void:
-	for window in [_archive_window, _accessibility_window, _tutorial_window, _about_window]:
+	for window in [_archive_window]:
 		if is_instance_valid(window):
 			window.hide()
 
 
 func _continue_game() -> void:
 	_hide_secondary_windows()
-	if is_instance_valid(_theme_overlay):
-		_theme_overlay.hide()
-	_menu_overlay.hide()
+	if is_instance_valid(app_ui): app_ui.hide_menu()
 	get_tree().paused = false
 	# A finished game restored from the autosave or the archive would otherwise
 	# never surface its game-over dialog again.
@@ -1789,7 +1034,6 @@ func _continue_game() -> void:
 
 func _start_ai_game() -> void:
 	play_vs_ai = true
-	_mode_button.text = "VS AI"
 	_new_game()
 	camera_rig.rotation.y = 0.0 if human_color == ChessRules.WHITE else PI
 	_has_resumable_game = true
@@ -1802,7 +1046,6 @@ func _start_ai_game() -> void:
 
 func _start_local_game() -> void:
 	play_vs_ai = false
-	_mode_button.text = "LOCAL"
 	_new_game()
 	_has_resumable_game = true
 	_continue_game()
@@ -1935,6 +1178,17 @@ func _finish_player_move() -> void:
 		_flip_camera_for_local_turn()
 
 
+## FENs of every earlier position of this game, oldest first, so the engine
+## can see repetitions that happened before the position it is given.
+func _history_fens() -> Array:
+	var replay := ChessRules.new()
+	var fens: Array = []
+	for snapshot in game.history:
+		replay._restore(snapshot)
+		fens.append(replay.to_fen())
+	return fens
+
+
 ## Hint: the strongest move for the side to play, shown in green on the board
 ## until a move is made.
 func _request_hint() -> void:
@@ -1944,8 +1198,9 @@ func _request_hint() -> void:
 		return
 	_hint_busy = true
 	var fen := game.to_fen()
-	WorkerThreadPool.add_task(func() -> void:
-		var suggestion := OfflineAI.suggest_move(fen)
+	var history := _history_fens()
+	_run_task(func() -> void:
+		var suggestion := OfflineAI.suggest_move(fen, history)
 		call_deferred("_show_hint", suggestion, fen)
 	)
 
@@ -1976,7 +1231,7 @@ func _analyze_game() -> void:
 	var report: RichTextLabel = _analysis_dialog.get_node("Report")
 	report.text = _text("analyzing") if language == "fa" else "Analyzing %d moves…" % notation.size()
 	_analysis_dialog.popup_centered()
-	WorkerThreadPool.add_task(func() -> void:
+	_run_task(func() -> void:
 		var scores: Array[int] = []
 		for fen in fens:
 			scores.append(OfflineAI.evaluate_position(fen, 220))
@@ -2033,8 +1288,9 @@ func _play_ai_move() -> void:
 	var request_generation := ai_generation
 	var fen := game.to_fen()
 	var difficulty := ai_difficulty
-	WorkerThreadPool.add_task(func() -> void:
-		var chosen := OfflineAI.choose_move(fen, difficulty)
+	var history := _history_fens()
+	_run_task(func() -> void:
+		var chosen := OfflineAI.choose_move(fen, difficulty, history)
 		call_deferred("_apply_ai_choice", chosen, request_generation)
 	)
 
@@ -2266,24 +1522,55 @@ func _translate_result(value: String) -> String:
 
 
 func _update_status() -> void:
+	if not is_instance_valid(app_ui):
+		return
+	var alert := false
+	var text := ""
 	if game.result != "":
-		_status_label.text = _translate_result(game.result)
+		text = _translate_result(game.result)
 	elif ai_thinking:
-		_status_label.text = _text("thinking")
+		text = Strings.t("status_thinking")
+	elif game.is_in_check(game.turn):
+		text = Strings.t("status_check")
+		alert = true
+	elif play_vs_ai and game.turn == human_color:
+		text = Strings.t("status_your_move")
 	else:
-		_status_label.text = _text("white_turn" if game.turn == ChessRules.WHITE else "black_turn") + (_text("check") if game.is_in_check(game.turn) else "")
-	_update_clock_label()
+		text = Strings.t("status_white" if game.turn == ChessRules.WHITE else "status_black")
+	app_ui.hud.set_status(text, alert)
+	app_ui.hud.set_hint_enabled(game.result == "" and not ai_thinking and (not play_vs_ai or game.turn == human_color))
+	_update_player_cards()
+
+
+## Material each side is up, from the pieces it has taken (pawn 1 ... queen 9).
+func _material_lead() -> int:
+	var values := {"p": 1, "n": 3, "b": 3, "r": 5, "q": 9}
+	var lead := 0
+	for piece in game.captured_by_white: lead += int(values.get(String(piece).to_lower(), 0))
+	for piece in game.captured_by_black: lead -= int(values.get(String(piece).to_lower(), 0))
+	return lead
+
+
+func _update_player_cards() -> void:
+	if not is_instance_valid(app_ui):
+		return
+	var lead := _material_lead()
+	var running := game.result == ""
+	var white_name := Strings.t("player_white")
+	var black_name := Strings.t("player_black")
+	if play_vs_ai:
+		white_name = Strings.t("you") if human_color == ChessRules.WHITE else Strings.t("computer")
+		black_name = Strings.t("you") if human_color == ChessRules.BLACK else Strings.t("computer")
+	var white_to_move := running and game.turn == ChessRules.WHITE
+	var black_to_move := running and game.turn == ChessRules.BLACK
+	app_ui.hud.white_card.set_state(white_name, true, _format_time(white_time), clock_enabled, maxi(lead, 0), white_to_move,
+		white_to_move and ai_thinking, clock_enabled and white_time < 30.0)
+	app_ui.hud.black_card.set_state(black_name, false, _format_time(black_time), clock_enabled, maxi(-lead, 0), black_to_move,
+		black_to_move and ai_thinking, clock_enabled and black_time < 30.0)
 
 
 func _update_clock_label() -> void:
-	if not is_instance_valid(_clock_label):
-		return
-	var text := "Clock: OFF"
-	if clock_enabled:
-		text = "W %s  •  B %s" % [_format_time(white_time), _format_time(black_time)]
-	if text == _clock_label.text:
-		return
-	_clock_label.text = text
+	_update_player_cards()
 
 
 func _format_time(seconds: float) -> String:
@@ -2341,47 +1628,20 @@ func _play_sound(sound_name: String) -> void:
 	player.play()
 
 
-func _toggle_sound() -> void:
-	sound_enabled = not sound_enabled
-	_update_sound_button()
-	if sound_enabled: _play_sound("select")
-	_save_autosave()
-
-
-func _update_sound_button() -> void:
-	if is_instance_valid(_sound_button):
-		_sound_button.text = "SOUND: ON" if sound_enabled else "SOUND: OFF"
-
-
-func _toggle_music() -> void:
-	music_enabled = not music_enabled
-	if is_instance_valid(_music_player):
-		if music_enabled:
-			_music_player.stream_paused = false
-			if not _music_player.playing: _music_player.play()
-		else:
-			_music_player.stream_paused = true
-	_update_music_button()
-	_save_autosave()
-
-
-func _update_music_button() -> void:
-	if is_instance_valid(_music_button):
-		_music_button.text = "MUSIC: ON" if music_enabled else "MUSIC: OFF"
-
-
 func _monitor_performance() -> void:
 	var fps := Engine.get_frames_per_second()
-	if is_instance_valid(_fps_label):
-		_fps_label.text = "%d FPS • %s" % [fps, _effective_graphics_quality().to_upper()]
+	if is_instance_valid(app_ui) and show_fps:
+		app_ui.hud.fps_label.text = "%d FPS • %s" % [fps, _effective_graphics_quality().to_upper()]
 	if graphics_quality != "auto":
 		_low_fps_seconds = 0
 		return
-	if fps > 0 and fps < 28:
+	# Aim for a steady 45+ on a 60 Hz screen: four seconds below 40 steps the
+	# quality down one notch.
+	if fps > 0 and fps < 40:
 		_low_fps_seconds += 1
 	else:
 		_low_fps_seconds = maxi(0, _low_fps_seconds - 1)
-	if _low_fps_seconds >= 5:
+	if _low_fps_seconds >= 4:
 		# Never replace piece nodes while a move tween or AI handoff owns them.
 		if animating_move or ai_thinking:
 			return
@@ -2445,10 +1705,11 @@ func _apply_graphics_quality() -> void:
 	var render_scale := 1.0
 	match quality:
 		"high":
-			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			# MSAA already smooths the edges; FXAA on top only softens textures.
+			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			render_scale = 1.0
 		"medium":
-			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			render_scale = 0.85
 		_:
 			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
@@ -2457,91 +1718,24 @@ func _apply_graphics_quality() -> void:
 	# The key light's shadow reach costs more the further it has to cover, and
 	# the ranks past the board edge never cast anything worth seeing.
 	$KeyLight.directional_shadow_max_distance = 26.0
-	_update_graphics_button()
-
-
-func _cycle_graphics_quality() -> void:
-	var levels := ["auto", "low", "medium", "high"]
-	var index := levels.find(graphics_quality)
-	graphics_quality = levels[(index + 1) % levels.size()]
-	_auto_quality_override = ""
-	_mesh_cache.clear()
-	# Abandon any in-flight animation first: _create_pieces() destroys the very
-	# node the tween is targeting, which would leave animating_move stuck on.
-	_cancel_move_animation()
-	_needs_full_piece_rebuild = false
-	_apply_graphics_quality()
-	_create_pieces()
-	_save_autosave()
-
-
-func _update_graphics_button() -> void:
-	if is_instance_valid(_graphics_button):
-		_graphics_button.text = "GFX: " + graphics_quality.to_upper()
 
 
 func _apply_safe_area() -> void:
-	if not is_instance_valid(_top_panel):
+	if not is_instance_valid(app_ui):
 		return
 	var window_size := Vector2(DisplayServer.window_get_size())
 	var viewport_size := get_viewport().get_visible_rect().size
 	var safe := DisplayServer.get_display_safe_area()
+	if safe.size.x <= 0 or safe.size.y <= 0:
+		app_ui.set_safe_area(Rect2())
+		return
 	var scale_x := viewport_size.x / maxf(window_size.x, 1.0)
 	var scale_y := viewport_size.y / maxf(window_size.y, 1.0)
-	var right_inset := maxf(20.0, (window_size.x - safe.end.x) * scale_x + 20.0)
-	var top_inset := maxf(20.0, safe.position.y * scale_y + 20.0)
-	_top_panel.offset_left = -1060.0 - right_inset
-	_top_panel.offset_top = top_inset
-	_top_panel.offset_right = -right_inset
-	_top_panel.offset_bottom = top_inset + 64.0
-	_apply_left_column_safe_area(safe, scale_x, scale_y, viewport_size)
-
-
-## Records a left-hand HUD control so it can be inset from display cutouts.
-func _register_left_column(control: Control) -> void:
-	if control == null or _left_column_base.has(control):
-		return
-	_left_column_base[control] = control.position
-	_left_column_nodes.append(control)
-
-
-## Keeps the whole sidebar column clear of notches and gesture bars. The entire
-## column is shifted as one block so the background panel and the controls it
-## hosts stay aligned.
-func _apply_left_column_safe_area(safe: Rect2i, scale_x: float, scale_y: float, viewport_size: Vector2) -> void:
-	if _left_column_nodes.is_empty():
-		return
-	var window_size := Vector2(DisplayServer.window_get_size())
-	var left_inset := maxf(0.0, safe.position.x * scale_x)
-	var top_inset := maxf(0.0, safe.position.y * scale_y)
-	var bottom_inset := maxf(0.0, (window_size.y - safe.end.y) * scale_y)
-	var group_bottom := 0.0
-	for node in _left_column_nodes:
-		var base: Vector2 = _left_column_base.get(node, node.position)
-		group_bottom = maxf(group_bottom, base.y + node.size.y)
-	var shift_y := minf(top_inset, maxf(0.0, viewport_size.y - bottom_inset - group_bottom))
-	for node in _left_column_nodes:
-		var base: Vector2 = _left_column_base.get(node, node.position)
-		node.position = Vector2(base.x + left_inset, base.y + shift_y)
-
-
-func _toggle_game_mode() -> void:
-	play_vs_ai = not play_vs_ai
-	_mode_button.text = "VS AI" if play_vs_ai else "LOCAL"
-	_new_game()
-
-
-func _toggle_clock() -> void:
-	clock_enabled = not clock_enabled
-	_update_clock_label()
-	_save_autosave()
-
-
-func _toggle_haptics(button: Button) -> void:
-	haptics_enabled = not haptics_enabled
-	button.text = "VIBE" if haptics_enabled else "VIBE OFF"
-	_haptic(25)
-	_save_autosave()
+	# position = left/top insets, size = right/bottom insets.
+	var margins := Rect2(
+		maxf(0.0, safe.position.x * scale_x), maxf(0.0, safe.position.y * scale_y),
+		maxf(0.0, (window_size.x - safe.end.x) * scale_x), maxf(0.0, (window_size.y - safe.end.y) * scale_y))
+	app_ui.set_safe_area(margins)
 
 
 func _save_autosave() -> void:
@@ -2676,87 +1870,14 @@ func _new_game() -> void:
 	_save_autosave()
 
 
-func _luxury_piece_material(color: Color, roughness: float, metallic: float, emissive := false, glossy := false, sheen := 0.30, figure: Texture2D = null, normal: Texture2D = null, bump_scale := 0.7, clearcoat := 0.40, clearcoat_roughness := 0.20) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	material.metallic = metallic
-	material.metallic_specular = sheen
-	# No clearcoat on any piece. The clearcoat lobe is a second specular sitting on
-	# top of the first, and on a dark body under a grazing rim light it is what
-	# turned the rook's crown and the pawns' collars into bright white hoops.
-	material.clearcoat_enabled = false
-	material.clearcoat = 0.0
-	material.clearcoat_roughness = 0.0
-	# Explicit rather than left to the default: an emitting pale albedo is the
-	# other way a white piece ends up as a glowing white silhouette.
-	material.emission_enabled = emissive
-	if figure != null:
-		material.albedo_texture = figure
-		# The same map drives roughness, so veining and grain also vary the
-		# polish instead of only the colour.
-		material.roughness_texture = figure
-		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	if normal != null:
-		material.normal_texture = normal
-		material.normal_scale = bump_scale
-	if emissive:
-		material.emission_enabled = true
-		material.emission = color * 0.32
-		material.emission_energy_multiplier = 0.65
-	return material
-
-
-func _matte_material(color: Color, roughness: float, figure: Texture2D = null, normal: Texture2D = null, sheen := 0.04) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	material.metallic = 0.0
-	# Board furniture is a surround, not a mirror. metallic_specular at its 0.5
-	# default adds the direct specular lobe and the sky reflection on top of the
-	# diffuse term, which is what pushed the pale squares and the ivory pieces
-	# past 1.0 and clipped them to flat white under ACES.
-	material.metallic_specular = sheen
-	if figure != null:
-		material.albedo_texture = figure
-		material.roughness_texture = figure
-		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	if normal != null:
-		material.normal_texture = normal
-		material.normal_scale = 0.7
-	return material
-
-
-func _material(color: Color, roughness: float, metallic: float, glossy := false, sheen := 0.10, figure: Texture2D = null, normal: Texture2D = null) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	material.metallic = metallic
-	material.metallic_specular = sheen
-	material.clearcoat_enabled = glossy
-	material.clearcoat_roughness = minf(0.65, roughness + 0.12)
-	if figure != null:
-		material.albedo_texture = figure
-		material.roughness_texture = figure
-		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	if normal != null:
-		material.normal_texture = normal
-		material.normal_scale = 0.7
-	return material
-
-
 ## True while a modal layer owns the screen: the setup menu, the promotion
 ## picker, or one of the information windows.
 func _modal_ui_is_open() -> bool:
-	# The style screen sits on top of the setup menu, so it has to be checked
-	# first: it owns the board input and the back button while it is open.
-	if is_instance_valid(_theme_overlay) and _theme_overlay.visible:
-		return true
-	if is_instance_valid(_menu_overlay) and _menu_overlay.visible:
+	if is_instance_valid(app_ui) and app_ui.any_modal_open():
 		return true
 	if is_instance_valid(_promotion_popup):
 		return true
-	for window in [_archive_window, _accessibility_window, _tutorial_window, _about_window]:
+	for window in [_archive_window, _game_over_dialog, _analysis_dialog, _resign_dialog]:
 		if is_instance_valid(window) and window.visible:
 			return true
 	return false
@@ -2782,6 +1903,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	# underneath it. While a modal layer is up the scene is paused, so this is
 	# belt-and-braces; it also covers a raw touch that a Control consumed.
 	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and _modal_ui_is_open():
+		return
+	# A touch that starts on a HUD button belongs to that button, not the board.
+	if event is InputEventScreenTouch and event.pressed and is_instance_valid(app_ui) and app_ui.hud.hit(event.position):
+		_hud_touches[event.index] = true
+		return
+	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and _hud_touches.has(event.index):
+		if event is InputEventScreenTouch and not event.pressed:
+			_hud_touches.erase(event.index)
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -2912,20 +2041,155 @@ func _haptic(duration_ms: int) -> void:
 ## Walks out of the topmost thing on screen: promotion picker, then secondary
 ## windows, then the setup menu, and finally pauses back into the menu.
 func _handle_back_request() -> void:
-	# Back closes the style screen without applying it, which is what "back"
-	# means there - the picks are only written on Apply.
-	if is_instance_valid(_theme_overlay) and _theme_overlay.visible:
-		_theme_overlay.hide()
-		return
 	if is_instance_valid(_promotion_popup):
 		_promotion_popup.hide()
 		return
-	for window in [_archive_window, _accessibility_window, _tutorial_window, _about_window]:
+	for window in [_archive_window, _analysis_dialog]:
 		if is_instance_valid(window) and window.visible:
 			window.hide()
 			return
-	if is_instance_valid(_menu_overlay) and _menu_overlay.visible:
-		_continue_game()
+	if is_instance_valid(app_ui) and app_ui.back():
 		return
-	if game.result == "":
-		_show_main_menu()
+	if is_instance_valid(app_ui) and app_ui.menu.visible:
+		if _has_resumable_game or not game.move_notation.is_empty():
+			_continue_game()
+		return
+	_show_main_menu()
+
+
+
+
+# ---------------------------------------------------------------------------
+# Interface API: the calls the screens in src/ui/ make on the game.
+# ---------------------------------------------------------------------------
+
+func get_setting(key: String) -> Variant:
+	match key:
+		"sound": return sound_enabled
+		"music": return music_enabled
+		"vibration": return haptics_enabled
+		"clock": return clock_enabled
+		"graphics": return graphics_quality
+		"show_fps": return show_fps
+		"language": return language
+		"contrast": return high_contrast_enabled
+		"colorblind": return colorblind_enabled
+		"motion": return reduced_motion_enabled
+		"coordinates": return coordinates_enabled
+		"large_text": return large_text_enabled
+	return null
+
+
+func set_setting(key: String, value: Variant) -> void:
+	match key:
+		"sound":
+			sound_enabled = bool(value)
+			if sound_enabled: _play_sound("select")
+		"music":
+			music_enabled = bool(value)
+			if is_instance_valid(_music_player):
+				if music_enabled:
+					_music_player.stream_paused = false
+					if not _music_player.playing: _music_player.play()
+				else:
+					_music_player.stream_paused = true
+		"vibration":
+			haptics_enabled = bool(value)
+			_haptic(25)
+		"clock":
+			clock_enabled = bool(value)
+			_update_player_cards()
+		"graphics":
+			graphics_quality = String(value)
+			_auto_quality_override = ""
+			_mesh_cache.clear()
+			_cancel_move_animation()
+			_needs_full_piece_rebuild = false
+			_apply_graphics_quality()
+			_create_pieces()
+		"show_fps":
+			show_fps = bool(value)
+			if is_instance_valid(app_ui): app_ui.hud.fps_label.visible = show_fps
+		"language":
+			language = String(value)
+			_apply_language()
+		"contrast", "colorblind", "motion", "coordinates", "large_text":
+			_toggle_accessibility({"large_text": "text"}.get(key, key))
+			return
+	_save_autosave()
+
+
+func start_ai_game_with(level: String, color: int) -> void:
+	ai_difficulty = level
+	human_color = color
+	_start_ai_game()
+
+
+func start_local_game() -> void:
+	_start_local_game()
+
+
+func continue_game() -> void:
+	_continue_game()
+
+
+func show_archive() -> void:
+	_show_archive()
+
+
+func request_undo() -> void:
+	_undo()
+
+
+func request_hint() -> void:
+	_request_hint()
+
+
+func request_view_reset() -> void:
+	_reset_camera()
+
+
+func request_analysis() -> void:
+	_analyze_game()
+
+
+func request_resign() -> void:
+	_request_resign()
+
+
+func request_main_menu() -> void:
+	_show_main_menu()
+
+
+func request_new_game() -> void:
+	if play_vs_ai:
+		_start_ai_game()
+	else:
+		_start_local_game()
+
+
+func learn_text(page: String) -> String:
+	var fa := language == "fa"
+	if page == "about":
+		if fa:
+			return "[b]شطرنج سه‌بعدی • نسخه " + _version_label() + "[/b]\n\nیک بازی شطرنج سه‌بعدی کاملاً آفلاین، ساخته‌شده با Godot. بدون حساب کاربری، تبلیغ، ردیابی یا اینترنت.\n\n[b]موتور[/b]\nGodot Engine تحت مجوز MIT.\n\n[b]مهره‌ها[/b]\nست شطرنج «Chess Set» از Poly Haven، ساخته Rico Cilliers، با مجوز CC0.\n\n[b]فونت[/b]\nوزیرمتن، ساخته صابر راستی‌کردار، با مجوز SIL OFL 1.1.\n\n[b]محتوای بازی[/b]\nکد، صفحه، رابط کاربری و صداها متعلق به همین پروژه هستند."
+		return "[b]Chess 3D • Version " + _version_label() + "[/b]\n\nA fully offline 3D chess game made with Godot. No account, ads, tracking or network connection.\n\n[b]Engine[/b]\nGodot Engine, MIT License. © 2014-present Godot Engine contributors; © 2007-2014 Juan Linietsky, Ariel Manzur.\n\n[b]Pieces[/b]\n\"Chess Set\" by Rico Cilliers, Poly Haven, CC0.\n\n[b]Font[/b]\nVazirmatn by Saber Rastikerdar, SIL Open Font License 1.1.\n\n[b]Game content[/b]\nCode, board, interface and audio are original to this project."
+	if fa:
+		return "[b]شروع سریع[/b]\n\n۱. روی یکی از مهره‌هایتان بزنید؛ خانه‌های مجاز روشن می‌شوند.\n۲. روی خانه روشن بزنید یا مهره را بکشید.\n۳. از شاه محافظت کنید؛ خانه قرمز یعنی کیش. مات، پات، تکرار و قانون ۵۰ حرکت خودکار تشخیص داده می‌شوند.\n۴. با دو انگشت بزرگ‌نمایی کنید و با کشیدن روی فضای خالی دوربین را بچرخانید. دکمه «دید» دوربین را برمی‌گرداند.\n۵. «راهنما» بهترین حرکت را سبز نشان می‌دهد و «برگشت» حرکت را پس می‌گیرد.\n۶. بعد از بازی، «تحلیل بازی» دقت و اشتباه‌ها را نشان می‌دهد."
+	return "[b]Quick start[/b]\n\n1. Tap one of your pieces; its legal squares light up.\n2. Tap a lit square, or drag the piece there.\n3. Protect your king: a red square means check. Checkmate, stalemate, repetition and the 50-move rule are detected automatically.\n4. Pinch to zoom and drag empty space to orbit. View puts the camera back.\n5. Hint shows the best move in green; Undo takes a move back.\n6. After a game, Analyze shows each side's accuracy and the turning points."
+
+
+func _run_task(work: Callable) -> void:
+	_tasks = _tasks.filter(func(id: int) -> bool:
+		if WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id)
+			return false
+		return true)
+	_tasks.append(WorkerThreadPool.add_task(work))
+
+
+func _exit_tree() -> void:
+	ai_generation += 1
+	for id in _tasks:
+		WorkerThreadPool.wait_for_task_completion(id)
+	_tasks.clear()

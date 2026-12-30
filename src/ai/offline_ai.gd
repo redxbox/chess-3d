@@ -33,7 +33,9 @@ const EASY_BLUNDER_CHANCE := 0.12
 const EASY_NOISE := 160
 
 
-static func choose_move(fen: String, difficulty: String) -> Dictionary:
+## history_fens: optional FENs of the real game's earlier positions (oldest
+## first, not including `fen`), so the search can see repetition draws.
+static func choose_move(fen: String, difficulty: String, history_fens: Array = []) -> Dictionary:
 	var game: ChessGame = ChessGame.new()
 	if not game.load_fen(fen) or not game.is_valid_position():
 		return {}
@@ -49,7 +51,7 @@ static func choose_move(fen: String, difficulty: String) -> Dictionary:
 	if moves.size() == 1:
 		return moves[0]
 	var engine = SearchEngine.new()
-	if not engine.load_fen(fen):
+	if not engine.load_fen_with_history(fen, history_fens):
 		return moves[0]
 	if difficulty == "easy":
 		return _easy_move(engine, moves, rng)
@@ -60,8 +62,9 @@ static func choose_move(fen: String, difficulty: String) -> Dictionary:
 
 
 ## Best move for the side to move at a strong level, for the Hint button.
-## Returns {} when the position is invalid or the game is over.
-static func suggest_move(fen: String) -> Dictionary:
+## Returns {} when the position is invalid or the game is over. history_fens is
+## the same optional earlier-positions list as in choose_move().
+static func suggest_move(fen: String, history_fens: Array = []) -> Dictionary:
 	var game: ChessGame = ChessGame.new()
 	if not game.load_fen(fen) or not game.is_valid_position():
 		return {}
@@ -71,7 +74,7 @@ static func suggest_move(fen: String) -> Dictionary:
 	if moves.size() == 1:
 		return moves[0]
 	var engine = SearchEngine.new()
-	if not engine.load_fen(fen):
+	if not engine.load_fen_with_history(fen, history_fens):
 		return moves[0]
 	var result: Dictionary = engine.search(HINT_TIME_MS)
 	var chosen := _to_game_move(int(result.move), moves)
@@ -80,8 +83,9 @@ static func suggest_move(fen: String) -> Dictionary:
 
 ## Score of the position in centipawns from White's point of view. Forced mates
 ## are reported as +/-(100000 - plies to mate); a finished game reports the
-## mate or draw directly. Returns 0 for an invalid FEN.
-static func evaluate_position(fen: String, time_ms: int = 300) -> int:
+## mate or draw directly. Returns 0 for an invalid FEN. history_fens is the
+## same optional earlier-positions list as in choose_move().
+static func evaluate_position(fen: String, time_ms: int = 300, history_fens: Array = []) -> int:
 	var game: ChessGame = ChessGame.new()
 	if not game.load_fen(fen) or not game.is_valid_position():
 		return 0
@@ -89,7 +93,7 @@ static func evaluate_position(fen: String, time_ms: int = 300) -> int:
 	if game.legal_moves().is_empty():
 		return -MATE_SCORE * white_sign if game.is_in_check(game.turn) else 0
 	var engine = SearchEngine.new()
-	if not engine.load_fen(fen):
+	if not engine.load_fen_with_history(fen, history_fens):
 		return 0
 	var result: Dictionary = engine.search(maxi(time_ms, 10))
 	return int(result.score) * white_sign

@@ -1,11 +1,29 @@
 # Third-party assets
 
-## Chess pieces, board and frame
+## Chess pieces
 
-All piece, board and frame geometry is generated at runtime by
-`src/render/titan_set.gd` from the project's own profiles, and every surface is
-drawn by the project's own shaders in `src/render/`. No third-party model or
-texture files ship with the game.
+The sculpted piece set is **"Chess Set" by Rico Cilliers**, published on
+Poly Haven (https://polyhaven.com/a/chess_set) under **CC0 1.0** (public
+domain). `tools/import_polyhaven_set.gd` converts the glTF into
+`assets/pieces/*.res` (one mesh per kind) and the original textures ship as
+`assets/pieces/*.jpgdata`. Every theme re-colours this sculpt in
+`src/render/piece.gdshader`.
+
+## Board and frame
+
+Board, frame and capture-tray geometry is generated at runtime by
+`src/render/titan_set.gd` and drawn by the project's own shaders.
+
+## Font
+
+**Vazirmatn** by Saber Rastikerdar (https://github.com/rastikerdar/vazirmatn),
+SIL Open Font License 1.1 — see `assets/fonts/OFL.txt`. Shipped as
+`assets/fonts/*.fontdata` (the unmodified TTF files).
+
+## Interface pictures
+
+`assets/ui/*.jpgdata` are renders of the game itself, made with
+`tools/capture_preview.gd`.
 
 ## Godot Engine
 

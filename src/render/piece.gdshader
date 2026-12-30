@@ -15,6 +15,16 @@ uniform float grain_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float highlight : hint_range(0.0, 1.0) = 0.0;
 uniform float metal : hint_range(0.0, 1.0) = 0.0;
 uniform float edge_darken : hint_range(0.0, 1.0) = 0.0;
+// Sculpted set: the scanned paint as a detail layer, its normal and AO maps.
+uniform bool use_maps = false;
+uniform sampler2D detail_map : source_color, filter_linear_mipmap;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap;
+uniform sampler2D arm_tex : filter_linear_mipmap;
+uniform float detail_mean = 0.8;
+uniform float detail_strength : hint_range(0.0, 1.0) = 0.6;
+// Metal crown: everything above accent_height (in piece space) is gilded.
+uniform float accent_height = 99.0;
+uniform vec3 accent_color : source_color = vec3(0.92, 0.70, 0.30);
 
 varying vec3 local_pos;
 varying vec3 world_normal;
@@ -64,9 +74,21 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 view_n = NORMAL;
+	float ao = 1.0;
+	float detail = 1.0;
+	if (use_maps) {
+		vec3 nm = texture(normal_tex, UV).xyz * 2.0 - 1.0;
+		view_n = normalize(TANGENT * nm.x + BINORMAL * nm.y + NORMAL * nm.z);
+		NORMAL_MAP = texture(normal_tex, UV).xyz;
+		ao = texture(arm_tex, UV).r;
+		vec3 d = texture(detail_map, UV).rgb;
+		detail = clamp(dot(d, vec3(0.3333)) / detail_mean, 0.55, 1.35);
+	}
+	vec3 n = normalize((INV_VIEW_MATRIX * vec4(view_n, 0.0)).xyz);
 	vec3 v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
-	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float ndv = clamp(dot(view_n, VIEW), 0.0, 1.0);
+	float gild = smoothstep(accent_height - 0.004, accent_height + 0.004, local_pos.y);
 	// Body colour deepens toward the core and the foot, like light travelling
 	// through a thick glass or a polished stone.
 	float depth_mix = clamp(ndv * 1.15, 0.0, 1.0);
@@ -85,18 +107,23 @@ void fragment() {
 	// Darken toward the silhouette so a pale piece stays legible on a pale square.
 	albedo *= mix(1.0, smoothstep(-0.1, 0.75, ndv), edge_darken);
 	albedo *= mix(0.78, 1.0, smoothstep(0.0, 0.12, local_pos.y));
+	albedo *= mix(1.0, detail, detail_strength) * mix(1.0, ao, 0.85);
+	float metal_mix = max(metal, gild);
+	vec3 tint = mix(body_color, accent_color, gild);
+	albedo = mix(albedo, accent_color * ao, gild);
 	ALBEDO = albedo;
-	ROUGHNESS = roughness_value;
+	ROUGHNESS = mix(roughness_value, 0.22, gild);
+	AO = ao;
 	SPECULAR = specular_value;
 	METALLIC = 0.0;
 	vec3 r = reflect(-v, n);
-	float fresnel = mix(0.05, 0.65, metal) + (1.0 - mix(0.05, 0.65, metal)) * pow(1.0 - ndv, 4.0);
-	vec3 env = studio(r) * mix(vec3(1.0), body_color * 1.5, metal);
-	if (metal > 0.0) {
-		ALBEDO = albedo * (1.0 - metal * 0.6);
+	float fresnel = mix(0.05, 0.65, metal_mix) + (1.0 - mix(0.05, 0.65, metal_mix)) * pow(1.0 - ndv, 4.0);
+	vec3 env = studio(r) * mix(vec3(1.0), tint * 1.5, metal_mix) * mix(1.0, ao, 0.7);
+	if (metal_mix > 0.0) {
+		ALBEDO = albedo * (1.0 - metal_mix * 0.6);
 	}
 	// Light that enters the body and leaves on the far side: a soft glow along the
 	// silhouette that keeps even the darkest set reading as a solid shape.
 	float wrap = pow(1.0 - ndv, 2.0) * translucency;
-	EMISSION = env * fresnel * reflection_strength + glow_color * wrap * 0.10 * (0.6 + 0.4 * n.y) + vec3(1.0, 0.8, 0.25) * highlight * 0.35;
+	EMISSION = env * fresnel * mix(reflection_strength, 1.1, gild) + glow_color * wrap * 0.10 * (0.6 + 0.4 * n.y) + vec3(1.0, 0.8, 0.25) * highlight * 0.35;
 }
