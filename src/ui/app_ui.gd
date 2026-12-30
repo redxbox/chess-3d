@@ -38,7 +38,13 @@ func setup(main: Node) -> void:
 	hud.view_pressed.connect(func() -> void: game.request_view_reset())
 	hud.menu_pressed.connect(open_pause)
 	menu.action.connect(_on_menu_action)
+	menu.style_changed.connect(func(b: String, p: String) -> void: game.apply_styles(b, p))
 	picker.applied.connect(func(b: String, p: String) -> void: game.apply_styles(b, p))
+	picker.done.connect(func() -> void:
+		var f := FileAccess.open(ONBOARDED_PATH, FileAccess.WRITE)
+		if f: f.store_string("1")
+		menu.set_styles(game.BOARD_THEME_ORDER, game.PIECE_THEME_ORDER, game.board_theme, game.piece_theme)
+	)
 	menu.hide()
 
 
@@ -88,9 +94,17 @@ func back() -> bool:
 	return false
 
 
+const ONBOARDED_PATH := "user://style_chosen.txt"
+
+
 func show_menu(can_continue: bool) -> void:
 	menu.set_continue_available(can_continue)
+	menu.set_styles(game.BOARD_THEME_ORDER, game.PIECE_THEME_ORDER, game.board_theme, game.piece_theme)
 	menu.show()
+	# The full-screen style picker is shown once, on the very first launch;
+	# after that the two small carousels on the home screen do the job.
+	if not FileAccess.file_exists(ONBOARDED_PATH):
+		open_styles()
 	hud.hide()
 	menu.modulate.a = 0.0
 	create_tween().tween_property(menu, "modulate:a", 1.0, 0.25)
@@ -129,7 +143,7 @@ func _on_menu_action(id: String) -> void:
 		"continue": game.continue_game()
 		"ai": open_match_setup()
 		"local": game.start_local_game()
-		"themes": picker.open(game.BOARD_THEME_ORDER, game.PIECE_THEME_ORDER, game.board_theme, game.piece_theme)
+		"themes": open_styles()
 		"archive": game.show_archive()
 		"settings": open_settings()
 		"learn": open_learn()
@@ -142,6 +156,21 @@ func _sheet(key: String, title: String, width := 640.0) -> UiSheet:
 	add_child(sheet)
 	_sheets[key] = sheet
 	return sheet
+
+
+func open_styles() -> void:
+	# The picker stands alone over the live board; the home screen waits.
+	var menu_was_open := menu.visible
+	menu.hide()
+	if not picker.closed.is_connected(_after_styles):
+		picker.closed.connect(_after_styles.bind(menu_was_open), CONNECT_ONE_SHOT)
+	picker.open(game.BOARD_THEME_ORDER, game.PIECE_THEME_ORDER, game.board_theme, game.piece_theme)
+
+
+func _after_styles(menu_was_open: bool) -> void:
+	if menu_was_open:
+		menu.set_styles(game.BOARD_THEME_ORDER, game.PIECE_THEME_ORDER, game.board_theme, game.piece_theme)
+		menu.show()
 
 
 # ---------------------------------------------------------------------------
@@ -206,6 +235,13 @@ func open_settings() -> void:
 		open_settings()
 	)
 	sheet.content.add_child(UiSheet.row(Strings.t("language"), "", lang))
+	var styles := UiKit.button(Strings.t("open"))
+	styles.custom_minimum_size = Vector2(140, 46)
+	styles.pressed.connect(func() -> void:
+		sheet.hide()
+		open_styles()
+	)
+	sheet.content.add_child(UiSheet.row(Strings.t("styles_row"), "", styles))
 	_switch_row(sheet, "sound", "sound")
 	_switch_row(sheet, "music", "music")
 	_switch_row(sheet, "vibration", "vibration")

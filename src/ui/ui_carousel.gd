@@ -11,6 +11,8 @@ const ROUNDED := preload("res://src/ui/rounded_image.gdshader")
 
 var card_size := Vector2(380, 264)
 var spacing := 250.0
+## How strongly side cards tilt and shrink (1 = full fan).
+var fan := 1.0
 var items: Array = []
 var index := 0
 var _current := 0.0
@@ -65,6 +67,16 @@ func go_to(i: int, animate := true) -> void:
 		_current = float(i)
 	if was != i:
 		changed.emit(index, current_id())
+
+
+## Resizes every card to card_size and lays the fan out again.
+func refit() -> void:
+	for c in _cards:
+		c.size = card_size
+		c.pivot_offset = card_size * 0.5
+		var badge: Control = c.get_node("Badge")
+		badge.position = Vector2(card_size.x - 52, 14)
+	_layout()
 
 
 func set_badge(id: String, on: bool) -> void:
@@ -147,9 +159,9 @@ func _layout() -> void:
 		var a := absf(off)
 		var reach := a if a < 1.0 else 1.0 + (a - 1.0) * 0.45
 		var x := center.x + signf(off) * reach * spacing
-		var s := lerpf(1.0, 0.80, minf(a, 1.0)) - 0.08 * maxf(a - 1.0, 0.0)
+		var s := lerpf(1.0, 1.0 - 0.20 * fan, minf(a, 1.0)) - 0.08 * fan * maxf(a - 1.0, 0.0)
 		card.scale = Vector2.ONE * maxf(s, 0.5)
-		card.rotation = clampf(off, -1.6, 1.6) * deg_to_rad(6.5)
+		card.rotation = clampf(off, -1.6, 1.6) * deg_to_rad(6.5) * fan
 		card.position = Vector2(x, center.y + a * 14.0) - card_size * 0.5
 		card.z_index = 100 - int(a * 10.0)
 		card.modulate = Color(1, 1, 1, clampf(2.7 - a, 0.0, 1.0)) * Color(1, 1, 1, 1).lerp(Color(0.62, 0.60, 0.58, 1), minf(a, 1.0))
@@ -188,9 +200,16 @@ func _gui_input(event: InputEvent) -> void:
 		if not _dragged:
 			_on_tap(event.position)
 			return
-		# Fling: the release velocity carries the carousel on by up to two cards.
-		var projected := _current - _velocity * 220.0 / spacing
-		go_to(int(round(clampf(projected, _current - 2.0, _current + 2.0))))
+		# One swipe moves one card: past a quarter of a card, or a quick flick,
+		# goes to the neighbour; anything less springs back.
+		var start := int(round(_press_current))
+		var moved := _current - _press_current
+		var step := 0
+		if absf(moved) > 0.25:
+			step = int(signf(moved))
+		elif absf(_velocity) > 0.45:
+			step = -int(signf(_velocity))
+		go_to(start + step)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN or event.button_index == MOUSE_BUTTON_WHEEL_RIGHT:
 			go_to(index + 1)

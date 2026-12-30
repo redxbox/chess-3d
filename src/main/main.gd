@@ -313,7 +313,7 @@ var _archive_list: VBoxContainer
 var _ui_theme := Theme.new()
 var _archived_current_game := false
 var _has_resumable_game := false
-var clock_enabled := true
+var clock_enabled := false
 var white_time := 600.0
 var black_time := 600.0
 var _autosave_accumulator := 0.0
@@ -341,6 +341,7 @@ var _hud_touches := {}
 ## Engine searches running on the worker pool; the scene waits for them before
 ## it is freed so no task ever calls back into a deleted node.
 var _tasks: Array[int] = []
+var _board_parts: Array[Node] = []
 
 
 func _ready() -> void:
@@ -357,7 +358,7 @@ func _ready() -> void:
 	coordinates_root.name = "BoardCoordinates"
 	board.add_child(decor_root)
 	board.add_child(coordinates_root)
-	_create_board()
+	_build_board_parts()
 	pieces_root.name = "Pieces"
 	highlights_root.name = "Highlights"
 	board.add_child(highlights_root)
@@ -376,6 +377,17 @@ func _ready() -> void:
 	_apply_safe_area()
 	_update_status()
 	_show_main_menu()
+	# CI's emulator job starts debug builds with --playtest to drive the game.
+	var playtest_flag := FileAccess.file_exists("user://playtest.flag")
+	if playtest_flag:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://playtest.flag"))
+	if OS.is_debug_build() and (playtest_flag or "--playtest" in OS.get_cmdline_user_args() + OS.get_cmdline_args()):
+		var flag := FileAccess.open("user://style_chosen.txt", FileAccess.WRITE)
+		if flag: flag.store_string("1")
+		app_ui.picker.hide()
+		var tester: Node = load("res://src/dev/playtest.gd").new()
+		add_child(tester)
+		tester.start(self)
 
 
 func _process(delta: float) -> void:
@@ -809,25 +821,45 @@ func _load_board_theme() -> void:
 	if board_theme not in BOARD_THEME_ORDER: board_theme = DEFAULT_BOARD_THEME
 
 
-## Writes both choices and rebuilds the scene, which is the only way the board
-## meshes and the piece materials pick up a new palette - they are built once in
-## _create_board() / _setup_piece_materials(). The game is saved first, because
-## the autosave runs on a timer and up to five seconds of moves would otherwise
-## be lost when the fresh scene reads it back.
-## Writes both choices and rebuilds the scene, which is the only way the board
-## meshes and the piece materials pick up a new palette. The game is saved
-## first so no moves are lost when the fresh scene reads the autosave back.
+## Saves both choices and rebuilds the board and the pieces in place, so a
+## swipe in the style carousels shows on the live board straight away.
 func apply_styles(board_id: String, piece_id: String) -> void:
+	if board_id == board_theme and piece_id == piece_theme:
+		return
+	var board_changed := board_id != board_theme
 	var board_file := FileAccess.open(BOARD_THEME_PATH, FileAccess.WRITE)
 	if board_file: board_file.store_string(board_id)
 	var piece_file := FileAccess.open(PIECE_THEME_PATH, FileAccess.WRITE)
 	if piece_file: piece_file.store_string(piece_id)
 	board_theme = board_id
 	piece_theme = piece_id
-	_save_autosave()
 	_cancel_move_animation()
-	get_tree().paused = false
-	get_tree().reload_current_scene()
+	if board_changed:
+		_build_board_parts()
+	SculptedSet.clear_cache()
+	_create_pieces()
+	_rebuild_captured_display()
+	_apply_accessibility()
+	_apply_graphics_quality()
+
+
+## Builds (or rebuilds) everything _create_board() adds: slab, frame, inlay,
+## table, coordinates, trays and the board mirror.
+func _build_board_parts() -> void:
+	for node in _board_parts:
+		if is_instance_valid(node):
+			node.queue_free()
+	_board_parts.clear()
+	for label in coordinates_root.get_children():
+		label.queue_free()
+	if is_instance_valid(_reflection):
+		_reflection.queue_free()
+		_reflection = null
+	var before := board.get_children()
+	_create_board()
+	for child in board.get_children():
+		if child not in before:
+			_board_parts.append(child)
 
 
 func _apply_language() -> void:
@@ -1795,7 +1827,7 @@ func _load_autosave() -> bool:
 		return false
 	white_time = maxf(0.0, float(parsed.get("white_time", 600.0)))
 	black_time = maxf(0.0, float(parsed.get("black_time", 600.0)))
-	clock_enabled = bool(parsed.get("clock_enabled", true))
+	clock_enabled = bool(parsed.get("clock_enabled", false))
 	haptics_enabled = bool(parsed.get("haptics_enabled", true))
 	graphics_quality = parsed.get("graphics_quality", "auto")
 	if graphics_quality not in ["auto", "low", "medium", "high"]:
@@ -1809,11 +1841,6 @@ func _load_autosave() -> bool:
 	coordinates_enabled = bool(parsed.get("coordinates", true))
 	colorblind_enabled = bool(parsed.get("colorblind", false))
 	large_text_enabled = bool(parsed.get("large_text", false))
-	camera_rig.rotation.y = float(parsed.get("camera_yaw", 0.0))
-	# Beta 19 changes both lens and viewing angle. Do not apply a distance saved
-	# for the old 42-degree lens, because it would recreate the old distortion.
-	if int(parsed.get("camera_composition_version", 1)) >= 2:
-		_set_camera_distance(float(parsed.get("camera_distance", camera.position.length())))
 	play_vs_ai = bool(parsed.get("play_vs_ai", true))
 	human_color = int(parsed.get("human_color", ChessRules.WHITE))
 	ai_difficulty = parsed.get("ai_difficulty", "medium")
@@ -1822,6 +1849,9 @@ func _load_autosave() -> bool:
 	language = parsed.get("language", "en")
 	if language not in ["en", "fa"]: language = "en"
 	game.result = parsed.get("result", game.result)
+	# The camera always starts square to the board from the player's own side;
+	# restoring an orbit left the board tilted at the next launch.
+	camera_rig.rotation.y = PI if play_vs_ai and human_color == ChessRules.BLACK else 0.0
 	return true
 
 
@@ -1902,15 +1932,25 @@ func _unhandled_input(event: InputEvent) -> void:
 	# A tap on a HUD button or a dialog button must not also reach the board
 	# underneath it. While a modal layer is up the scene is paused, so this is
 	# belt-and-braces; it also covers a raw touch that a Control consumed.
+	# Finger bookkeeping comes first: a release must always clear its finger,
+	# even when a menu opened while it was down. A finger left behind made the
+	# next tap count as the second finger of a pinch, so pieces stopped
+	# responding after a menu had been opened and closed.
+	if event is InputEventScreenTouch and not event.pressed:
+		if _hud_touches.has(event.index) or _modal_ui_is_open() or not _touches.has(event.index):
+			_hud_touches.erase(event.index)
+			_touches.erase(event.index)
+			_reset_pointer_state()
+			return
 	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and _modal_ui_is_open():
+		_touches.clear()
+		_reset_pointer_state()
 		return
 	# A touch that starts on a HUD button belongs to that button, not the board.
 	if event is InputEventScreenTouch and event.pressed and is_instance_valid(app_ui) and app_ui.hud.hit(event.position):
 		_hud_touches[event.index] = true
 		return
-	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and _hud_touches.has(event.index):
-		if event is InputEventScreenTouch and not event.pressed:
-			_hud_touches.erase(event.index)
+	if event is InputEventScreenDrag and (_hud_touches.has(event.index) or not _touches.has(event.index)):
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -1976,6 +2016,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			_rotate_camera(event.relative)
 	elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
 		_zoom_camera(0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1)
+
+
+func _reset_pointer_state() -> void:
+	if _drag_piece_active:
+		_snap_dragged_piece()
+	_drag_piece_from = Vector2i(-1, -1)
+	_drag_piece_active = false
+	_dragging = not _touches.is_empty()
+	if _touches.size() < 2:
+		_pinch_distance = 0.0
 
 
 func _update_drag_marker(screen_position: Vector2) -> void:

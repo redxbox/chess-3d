@@ -249,10 +249,66 @@ jobs:
             exit 1
           fi
           printf '## APK identity\n\n| field | value |\n| --- | --- |\n| version name | `%s` |\n| version code | `%s` |\n\nInstall this build; **About** reports `%s`.\n' "$got_name" "$got_code" "$got_name" >> "$GITHUB_STEP_SUMMARY"
+      - name: Export x86_64 APK for the emulator test
+        shell: bash
+        run: |
+          set +e
+          # Same build for an x86_64 emulator; not shipped, so the phone APK
+          # stays arm64-only and small.
+          cp export_presets.cfg /tmp/export_presets.cfg
+          sed -i '1,/^\[preset.1\]/{s/architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/;s/architectures\/x86_64=false/architectures\/x86_64=true/}' export_presets.cfg
+          grep -m2 'architectures/\(arm64-v8a\|x86_64\)' export_presets.cfg
+          godot --headless --path . --export-debug "Android" build/android/chess-3d-x86_64.apk > build/android/export-x86_64.log 2>&1
+          status=$?
+          cp /tmp/export_presets.cfg export_presets.cfg
+          tail -5 build/android/export-x86_64.log
+          test "$status" -eq 0 && test -s build/android/chess-3d-x86_64.apk
+      - name: Upload emulator APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-apk-${{ github.run_number }}
+          path: build/android/chess-3d-x86_64.apk
+          retention-days: 3
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: chess-3d-v${{ steps.appversion.outputs.version }}-code${{ steps.appversion.outputs.code }}-build-${{ github.run_number }}
           path: build/android/chess-3d.apk
           if-no-files-found: error
+          retention-days: 14
+
+  emulator-playtest:
+    name: Play the game on an Android emulator
+    needs: android-debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Download emulator APK
+        uses: actions/download-artifact@v4
+        with:
+          name: emulator-apk-${{ github.run_number }}
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the playtest on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash .github/scripts/emulator_playtest.sh apk/chess-3d-x86_64.apk
+      - name: Upload screenshots and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-playtest-${{ github.run_number }}
+          path: emulator-out/
           retention-days: 14

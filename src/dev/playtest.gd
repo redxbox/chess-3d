@@ -1,0 +1,172 @@
+extends Node
+## Plays the game through real touch events, the way a finger would: it taps
+## the home screen, opens and closes menus mid-game, and makes moves by
+## tapping squares. Every check prints PASS or FAIL and the app quits with the
+## number of failures. Main adds it only in debug builds started with
+## `--playtest` (tests/ui_playtest.gd on desktop, the emulator job in CI).
+
+var main: Node
+var failures := 0
+
+
+func start(game: Node) -> void:
+	main = game
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	print(("PASS  " if ok else "FAIL  ") + what)
+	if not ok:
+		failures += 1
+
+
+func wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true, false, true).timeout
+
+
+func touch(canvas_pos: Vector2, index := 0) -> void:
+	# Events enter at window pixels; the stretch transform maps them to canvas units.
+	var pos := get_viewport().get_final_transform() * canvas_pos
+	var down := InputEventScreenTouch.new()
+	down.index = index
+	down.position = pos
+	down.pressed = true
+	Input.parse_input_event(down)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var up := InputEventScreenTouch.new()
+	up.index = index
+	up.position = pos
+	up.pressed = false
+	Input.parse_input_event(up)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func center_of(control: Control) -> Vector2:
+	var xf := control.get_global_transform_with_canvas()
+	return xf.origin + control.size * xf.get_scale() * 0.5
+
+
+func square_point(name: String) -> Vector2:
+	var file := name.unicode_at(0) - "a".unicode_at(0)
+	var rank := int(name.substr(1, 1)) - 1
+	var square: Vector2i = main.game._parse_square(name)
+	var world: Vector3 = main.board.to_global(main._square_position(square.x, square.y))
+	return main.camera.unproject_position(world)
+
+
+func tap_square(name: String) -> void:
+	await touch(square_point(name))
+
+
+## Waits until `condition` is true or `timeout` seconds pass; slow devices
+## (the CI emulator renders in software) get the time they need.
+func wait_until(condition: Callable, timeout := 20.0) -> bool:
+	var left := timeout
+	while left > 0.0:
+		if condition.call():
+			return true
+		await wait(0.25)
+		left -= 0.25
+	return condition.call()
+
+
+func moves() -> int:
+	return main.game.move_notation.size()
+
+
+func _run() -> void:
+	await wait(1.0)
+	var ui = main.app_ui
+	check(ui.menu.visible, "home screen is shown at start")
+	check(not main.clock_enabled, "chess clock is off by default")
+
+	# Home -> Play the computer -> Start (as White, easy).
+	await touch(center_of(ui.menu._buttons.ai))
+	await wait(0.5)
+	var setup = ui._sheets.get("setup")
+	check(setup != null and setup.visible, "match setup opens from the home screen")
+	main.ai_difficulty = "easy"
+	main.human_color = 0
+	var start_button: Control = setup.content.get_child(setup.content.get_child_count() - 1)
+	await touch(center_of(start_button))
+	await wait(0.6)
+	check(not ui.menu.visible and ui.hud.visible, "game starts and the HUD shows")
+
+	# First move by tapping.
+	await tap_square("e2")
+	await tap_square("e4")
+	check(await wait_until(func() -> bool: return moves() >= 1, 5.0), "tapping e2 then e4 plays a move")
+	check(await wait_until(func() -> bool: return moves() >= 2 and not main.ai_thinking and not main.animating_move), "the computer answers")
+
+	# Open the game menu, resume, and make sure pieces still respond.
+	for round in 3:
+		await touch(center_of(ui.hud._buttons.menu))
+		await wait(0.4)
+		var pause = ui._sheets.get("pause")
+		check(pause != null and pause.visible, "game menu opens (round %d)" % round)
+		await touch(center_of(pause.content.get_child(0)))
+		await wait(0.4)
+		check(not pause.visible, "resume closes the game menu (round %d)" % round)
+	var before := moves()
+	await tap_square("d2")
+	await tap_square("d4")
+	await wait(0.4)
+	check(await wait_until(func() -> bool: return moves() >= before + 1, 5.0), "pieces still move after opening the menu three times")
+	await wait_until(func() -> bool: return moves() >= before + 2 and not main.ai_thinking and not main.animating_move)
+
+	# Settings sheet from the game menu, closed with the X.
+	await touch(center_of(ui.hud._buttons.menu))
+	await wait(0.4)
+	var pause2 = ui._sheets.get("pause")
+	for child in pause2.content.get_children():
+		if child is Button and child.text == ui.Strings.t("settings"):
+			await touch(center_of(child))
+	await wait(0.5)
+	var settings = ui._sheets.get("settings")
+	check(settings != null and settings.visible, "settings open from the game menu")
+	await touch(Vector2(30, 30))
+	await wait(0.4)
+	check(not settings.visible, "tapping outside closes settings")
+	before = moves()
+	await tap_square("g1")
+	await tap_square("f3")
+	await wait(0.4)
+	check(await wait_until(func() -> bool: return moves() >= before + 1, 5.0), "pieces still move after settings")
+	await wait_until(func() -> bool: return moves() >= before + 2 and not main.ai_thinking and not main.animating_move)
+
+	# Moves list and hint buttons.
+	await touch(center_of(ui.hud._buttons.moves))
+	await wait(0.4)
+	check(ui.hud._moves_open, "moves list slides in")
+	await touch(center_of(ui.hud._buttons.moves))
+	await wait(0.4)
+	before = moves()
+	await touch(center_of(ui.hud._buttons.hint))
+	check(await wait_until(func() -> bool: return not main._hint_move.is_empty(), 15.0), "hint suggests a move")
+	check(moves() == before, "tapping hint does not play a move by itself")
+
+	# Live style change from the home screen keeps the game.
+	main.request_main_menu()
+	await wait(0.5)
+	before = moves()
+	ui.menu.boards.go_to(2)
+	ui.menu.pieces.go_to(3)
+	await wait_until(func() -> bool: return main.board_theme == ui.menu.boards.current_id() and main.piece_theme == ui.menu.pieces.current_id(), 8.0)
+	check(main.board_theme == ui.menu.boards.current_id() and main.piece_theme == ui.menu.pieces.current_id(), "swiping the small carousels restyles the board")
+	check(moves() == before, "restyling keeps the game")
+	await touch(center_of(ui.menu._buttons.continue))
+	await wait(0.6)
+	check(ui.hud.visible, "continue returns to the game")
+	await tap_square("f1")
+	await tap_square("e2")
+	check(await wait_until(func() -> bool: return moves() >= before + 1, 5.0), "pieces move after a restyle")
+
+	# Frame rate over ten seconds of an idle board, for the record.
+	var frames := Engine.get_frames_drawn()
+	await wait(10.0)
+	print("PERF fps=%.1f quality=%s" % [(Engine.get_frames_drawn() - frames) / 10.0, main._effective_graphics_quality()])
+	print("PLAYTEST: %d failure(s)" % failures)
+	get_tree().quit(failures)

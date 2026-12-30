@@ -33,7 +33,7 @@ const EN := {
 	"status_white": "White to move", "status_black": "Black to move",
 	"boards": "Boards", "pieces": "Pieces", "in_use": "In use", "styles": "Boards & Pieces",
 	"hint": "Hint", "undo": "Undo", "view": "View", "moves": "Moves", "menu": "Menu",
-	"paused": "Game menu", "no_moves": "No moves yet",
+	"paused": "Game menu", "choose_style": "Choose your board and pieces", "done": "Done", "styles_row": "Boards & pieces", "no_moves": "No moves yet",
 }
 
 const FA := {
@@ -66,7 +66,7 @@ const FA := {
 	"status_white": "نوبت سفید", "status_black": "نوبت سیاه",
 	"boards": "صفحه‌ها", "pieces": "مهره‌ها", "in_use": "در حال استفاده", "styles": "صفحه و مهره",
 	"hint": "راهنما", "undo": "برگشت", "view": "دید", "moves": "حرکت‌ها", "menu": "منو",
-	"paused": "منوی بازی", "no_moves": "هنوز حرکتی انجام نشده",
+	"paused": "منوی بازی", "choose_style": "صفحه و مهره‌های خود را انتخاب کنید", "done": "تأیید", "styles_row": "صفحه و مهره", "no_moves": "هنوز حرکتی انجام نشده",
 }
 
 

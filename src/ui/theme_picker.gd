@@ -4,6 +4,7 @@ extends Control
 
 signal applied(board_id: String, piece_id: String)
 signal closed
+signal done
 
 const UiKit = preload("res://src/ui/ui_kit.gd")
 const Strings = preload("res://src/ui/strings.gd")
@@ -34,6 +35,7 @@ var _summary: Label
 var _apply: Button
 var _back := UiIconButton.make("back", "", 52.0)
 var _safe := Rect2()
+var _debounce := Timer.new()
 
 
 func _ready() -> void:
@@ -41,7 +43,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.042, 0.035, 0.95)
+	bg.color = Color(0.05, 0.042, 0.035, 0.55)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
@@ -63,8 +65,17 @@ func _ready() -> void:
 	add_child(_summary)
 	_apply = UiKit.button("", true, 20)
 	_apply.custom_minimum_size = Vector2(240, 58)
-	_apply.pressed.connect(func() -> void: applied.emit(pick_board, pick_piece))
+	_apply.pressed.connect(func() -> void:
+		_debounce.stop()
+		applied.emit(pick_board, pick_piece)
+		done.emit()
+		close()
+	)
 	add_child(_apply)
+	_debounce.one_shot = true
+	_debounce.wait_time = 0.45
+	_debounce.timeout.connect(func() -> void: applied.emit(pick_board, pick_piece))
+	add_child(_debounce)
 	resized.connect(_layout)
 	hide()
 
@@ -82,8 +93,8 @@ func open(boards: Array, pieces: Array, board_now: String, piece_now: String) ->
 	pick_board = board_now
 	pick_piece = piece_now
 	_tabs.set_options([["boards", Strings.t("boards")], ["pieces", Strings.t("pieces")]], "boards")
-	_title.text = Strings.t("styles")
-	_apply.text = Strings.t("apply")
+	_title.text = Strings.t("choose_style")
+	_apply.text = Strings.t("done")
 	_switch_tab("boards")
 	show()
 	modulate.a = 0.0
@@ -142,9 +153,10 @@ func _refresh_summary() -> void:
 		else:
 			pick_piece = id
 		_carousel.set_badge(id, true)
-	var in_use := " • " + Strings.t("in_use") if (pick_board == current_board and pick_piece == current_piece) else ""
-	_summary.text = "%s  +  %s%s" % [_display_name(pick_board), _display_name(pick_piece), in_use]
-	_apply.disabled = pick_board == current_board and pick_piece == current_piece
+	_summary.text = "%s  +  %s" % [_display_name(pick_board), _display_name(pick_piece)]
+	# The live board behind the picker follows every swipe.
+	if visible:
+		_debounce.start()
 
 
 func _layout() -> void:

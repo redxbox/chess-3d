@@ -21,6 +21,12 @@ func _initialize() -> void:
 		theme_file.store_string(preference[1])
 		theme_file.close()
 
+	# The one-time style picker only appears when asked for.
+	if OS.get_environment("CHESS_PREVIEW_SCREEN") == "onboarding":
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://style_chosen.txt"))
+	else:
+		var flag := FileAccess.open("user://style_chosen.txt", FileAccess.WRITE)
+		if flag: flag.store_string("1")
 	var packed_scene := load("res://src/main/main.tscn") as PackedScene
 	if packed_scene == null:
 		push_error("Could not load the startup scene")
@@ -47,10 +53,15 @@ func capture_when_ready() -> void:
 	if OS.get_environment("CHESS_PREVIEW_LANG") == "fa":
 		main.call("set_setting", "language", "fa")
 	var ui = main.get("app_ui")
-	if screen != "menu":
+	if screen != "menu" and screen != "onboarding":
 		main.call("continue_game")
 	var fen := OS.get_environment("CHESS_PREVIEW_FEN")
-	if fen != "":
+	if fen == "empty":
+		for rank in 8:
+			for file in 8:
+				main.game.board[rank][file] = ""
+		main.call("_create_pieces")
+	elif fen != "":
 		main.game.load_fen(fen)
 		main.call("_create_pieces")
 	if ui != null:
