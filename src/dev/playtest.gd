@@ -77,6 +77,13 @@ func wait_until(condition: Callable, timeout := 20.0) -> bool:
 	return condition.call()
 
 
+## Waits for the camera to finish swinging between the home view and play.
+func camera_settled() -> void:
+	await wait_until(func() -> bool: return main._menu_tween == null or not main._menu_tween.is_running(), 15.0)
+	await wait(0.3)
+	print("CAM pos=%s rot=%s h=%.2f yaw=%.2f e2=%s" % [main.camera.global_position, main.camera.rotation_degrees, main.camera.h_offset, main.camera_rig.rotation.y, square_point("e2")])
+
+
 func moves() -> int:
 	return main.game.move_notation.size()
 
@@ -105,6 +112,7 @@ func _run() -> void:
 	await wait(0.6)
 	check(not ui.menu.visible and ui.hud.visible, "game starts and the HUD shows")
 
+	await camera_settled()
 	step("first move")
 	# First move by tapping.
 	await tap_square("e2")
@@ -176,6 +184,7 @@ func _run() -> void:
 	await touch(center_of(ui.menu._buttons.continue))
 	await wait(0.6)
 	check(ui.hud.visible, "continue returns to the game")
+	await camera_settled()
 	await tap_square("f1")
 	await tap_square("e2")
 	check(await wait_until(func() -> bool: return moves() >= before + 1, 5.0), "pieces move after a restyle")
