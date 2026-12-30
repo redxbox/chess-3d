@@ -22,45 +22,55 @@ static var _mesh_cache: Dictionary = {}
 # ---------------------------------------------------------------------------
 
 class Builder:
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var indices := PackedInt32Array()
+	## Surface 0 is the body, surface 1 the metal accents (crowns, cross, mane).
+	var vertices := [PackedVector3Array(), PackedVector3Array()]
+	var normals := [PackedVector3Array(), PackedVector3Array()]
+	var indices := [PackedInt32Array(), PackedInt32Array()]
 
 	## Appends a closed part. Triangles are re-wound so that every one faces the
 	## way its vertex normals point, then flipped to Godot's clockwise front face.
-	func add_part(part_vertices: PackedVector3Array, part_normals: PackedVector3Array, part_indices: PackedInt32Array, xform := Transform3D.IDENTITY) -> void:
-		var base := vertices.size()
-		var basis := xform.basis
-		var normal_basis := basis.inverse().transposed()
+	func add_part(part_vertices: PackedVector3Array, part_normals: PackedVector3Array, part_indices: PackedInt32Array, xform := Transform3D.IDENTITY, surface := 0) -> void:
+		var verts: PackedVector3Array = vertices[surface]
+		var norms: PackedVector3Array = normals[surface]
+		var idx: PackedInt32Array = indices[surface]
+		var base := verts.size()
+		var normal_basis := xform.basis.inverse().transposed()
 		for i in part_vertices.size():
-			vertices.append(xform * part_vertices[i])
-			normals.append((normal_basis * part_normals[i]).normalized())
+			verts.append(xform * part_vertices[i])
+			norms.append((normal_basis * part_normals[i]).normalized())
 		for t in range(0, part_indices.size(), 3):
 			var a := part_indices[t] + base
 			var b := part_indices[t + 1] + base
 			var c := part_indices[t + 2] + base
-			var face := (vertices[b] - vertices[a]).cross(vertices[c] - vertices[a])
-			var avg := normals[a] + normals[b] + normals[c]
+			var face := (verts[b] - verts[a]).cross(verts[c] - verts[a])
+			var avg := norms[a] + norms[b] + norms[c]
 			# Godot's front faces are clockwise, i.e. their right-hand normal points
 			# into the surface.
 			if face.dot(avg) > 0.0:
-				indices.append_array([a, c, b])
+				idx.append_array([a, c, b])
 			else:
-				indices.append_array([a, b, c])
+				idx.append_array([a, b, c])
+		vertices[surface] = verts
+		normals[surface] = norms
+		indices[surface] = idx
 
 	func commit() -> ArrayMesh:
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_NORMAL] = normals
-		var uvs := PackedVector2Array()
-		uvs.resize(vertices.size())
-		for i in vertices.size():
-			uvs[i] = Vector2(atan2(vertices[i].z, vertices[i].x) / TAU + 0.5, vertices[i].y)
-		arrays[Mesh.ARRAY_TEX_UV] = uvs
-		arrays[Mesh.ARRAY_INDEX] = indices
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		for surface in 2:
+			var verts: PackedVector3Array = vertices[surface]
+			if verts.is_empty():
+				continue
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = verts
+			arrays[Mesh.ARRAY_NORMAL] = normals[surface]
+			var uvs := PackedVector2Array()
+			uvs.resize(verts.size())
+			for i in verts.size():
+				uvs[i] = Vector2(atan2(verts[i].z, verts[i].x) / TAU + 0.5, verts[i].y)
+			arrays[Mesh.ARRAY_TEX_UV] = uvs
+			arrays[Mesh.ARRAY_INDEX] = indices[surface]
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		return mesh
 
 
@@ -171,8 +181,8 @@ static func _profile(kind: String) -> Array:
 ## between runs are hard edges, which is what keeps the foot and the crown rims
 ## crisp. `deform` may move vertices (the bishop's slit) before normals are
 ## taken from the final surface.
-static func _lathe(builder: Builder, runs: Array, segments: int, deform := Callable(), xform := Transform3D.IDENTITY) -> void:
-	var previous_end = null
+static func _lathe(builder: Builder, runs: Array, segments: int, deform := Callable(), xform := Transform3D.IDENTITY, surface := 0, start = null) -> void:
+	var previous_end = start
 	for source_run in runs:
 		var run: Array = source_run.duplicate()
 		if previous_end != null:
@@ -222,7 +232,7 @@ static func _lathe(builder: Builder, runs: Array, segments: int, deform := Calla
 				var c := a + segments + 1
 				var e := c + 1
 				tris.append_array([a, c, b, b, c, e])
-		builder.add_part(grid, normals, tris, xform)
+		builder.add_part(grid, normals, tris, xform, surface)
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +242,7 @@ static func _lathe(builder: Builder, runs: Array, segments: int, deform := Calla
 ## Extrudes a 2D outline (u, v) along X with rounded edges, so the result reads
 ## as carved rather than cut. `width` returns the half thickness for a given
 ## outline point; `bevel` is how far the rounding reaches into the outline.
-static func _pillow(builder: Builder, outline: PackedVector2Array, width: Callable, bevel: float, steps: int, xform := Transform3D.IDENTITY) -> void:
+static func _pillow(builder: Builder, outline: PackedVector2Array, width: Callable, bevel: float, steps: int, xform := Transform3D.IDENTITY, surface := 0) -> void:
 	var poly := outline
 	if Geometry2D.is_polygon_clockwise(poly):
 		poly.reverse()
@@ -297,7 +307,7 @@ static func _pillow(builder: Builder, outline: PackedVector2Array, width: Callab
 	for t in range(0, cap.size(), 3):
 		tris.append_array([cap[t], cap[t + 2], cap[t + 1]])
 		tris.append_array([last + cap[t], last + cap[t + 1], last + cap[t + 2]])
-	builder.add_part(vertices, normals, tris, xform)
+	builder.add_part(vertices, normals, tris, xform, surface)
 
 
 static func _closed_catmull(points: Array, subdivisions: int) -> PackedVector2Array:
@@ -316,7 +326,7 @@ static func _closed_catmull(points: Array, subdivisions: int) -> PackedVector2Ar
 	return out
 
 
-static func _sphere(builder: Builder, center: Vector3, radius: float, segments: int) -> void:
+static func _sphere(builder: Builder, center: Vector3, radius: float, segments: int, surface := 0, scale := Vector3.ONE) -> void:
 	var rings := maxi(6, segments / 2)
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -325,21 +335,21 @@ static func _sphere(builder: Builder, center: Vector3, radius: float, segments: 
 		for i in segments + 1:
 			var th := TAU * float(i) / segments
 			var n := Vector3(cos(phi) * cos(th), sin(phi), cos(phi) * sin(th))
-			vertices.append(center + n * radius)
-			normals.append(n)
+			vertices.append(center + n * radius * scale)
+			normals.append((n / scale).normalized())
 	var tris := PackedInt32Array()
 	for j in rings:
 		for i in segments:
 			var a := j * (segments + 1) + i
 			var c := a + segments + 1
 			tris.append_array([a, c, a + 1, a + 1, c, c + 1])
-	builder.add_part(vertices, normals, tris)
+	builder.add_part(vertices, normals, tris, Transform3D.IDENTITY, surface)
 
 
-static func _quad(builder: Builder, corners: Array, n: Variant) -> void:
+static func _quad(builder: Builder, corners: Array, n: Variant, surface := 1) -> void:
 	var vertices := PackedVector3Array(corners)
 	var normals := PackedVector3Array(n if n is Array else [n, n, n, n])
-	builder.add_part(vertices, normals, PackedInt32Array([0, 1, 2, 0, 2, 3]))
+	builder.add_part(vertices, normals, PackedInt32Array([0, 1, 2, 0, 2, 3]), Transform3D.IDENTITY, surface)
 
 
 ## One merlon of the rook: an annular sector with flat faces.
@@ -393,7 +403,7 @@ static func piece_mesh(kind: String, segments := 48) -> ArrayMesh:
 				var run: Array = runs[i].duplicate()
 				if i > 0:
 					run[0] = runs[i - 1][runs[i - 1].size() - 1]
-				_lathe(builder, [run], segments * 2, slit if i == mitre_index else Callable())
+				_lathe(builder, [run], segments * 2, slit if i == mitre_index else Callable(), Transform3D.IDENTITY, 1 if i == runs.size() - 1 else 0)
 		"rook":
 			_lathe(builder, _profile("rook"), segments)
 			var merlons := 6
@@ -402,11 +412,15 @@ static func piece_mesh(kind: String, segments := 48) -> ArrayMesh:
 				var a1 := TAU * float(m + 1) / merlons - 0.22
 				_merlon(builder, a0, a1, 0.185, 0.245, 0.699, 0.79, 8)
 		"queen":
-			_lathe(builder, _profile("queen"), segments)
+			var queen_runs := _profile("queen")
+			var crown_ball: Array = queen_runs.pop_back()
+			_lathe(builder, queen_runs, segments)
+			var last_run: Array = queen_runs[queen_runs.size() - 1]
+			_lathe(builder, [crown_ball], segments, Callable(), Transform3D.IDENTITY, 1, last_run[last_run.size() - 1])
 			var balls := 10
 			for b in balls:
 				var a := TAU * float(b) / balls
-				_sphere(builder, Vector3(cos(a) * 0.192, 0.978, sin(a) * 0.192), 0.026, 12)
+				_sphere(builder, Vector3(cos(a) * 0.192, 0.978, sin(a) * 0.192), 0.026, 12, 1)
 		"king":
 			_lathe(builder, _profile("king"), segments)
 			var cross := PackedVector2Array([
@@ -415,7 +429,7 @@ static func piece_mesh(kind: String, segments := 48) -> ArrayMesh:
 				Vector2(-0.030, 1.272), Vector2(-0.090, 1.272), Vector2(-0.090, 1.215), Vector2(-0.030, 1.215)])
 			# Outline is in (z, y); turn it a quarter so the cross faces the enemy.
 			_pillow(builder, cross, func(_p: Vector2) -> float: return 0.030, 0.012, 3,
-				Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO))
+				Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO), 1)
 		"knight":
 			_lathe(builder, _profile("knight"), segments)
 			_knight_head(builder)
@@ -516,41 +530,69 @@ static func _knight_head(builder: Builder) -> void:
 		_lathe(builder, ear, 16, Callable(), Transform3D(basis, Vector3(side * 0.040, 0.872, 0.020)))
 	# Eyes: two small polished beads on the cheeks.
 	for side in [-1.0, 1.0]:
-		_sphere(builder, Vector3(side * 0.074, 0.775, 0.120), 0.020, 12)
+		_sphere(builder, Vector3(side * 0.074, 0.775, 0.120), 0.020, 12, 1)
+	# The mane: a row of flattened metal tufts along the crest of the neck.
+	var tufts := 16
+	for t in tufts:
+		var f := float(t) / (tufts - 1)
+		var y := lerpf(0.36, 0.90, f)
+		var back := _knight_back(y)
+		var size := lerpf(0.046, 0.030, f)
+		_sphere(builder, Vector3(0.0, y, back + size * 0.25), size, 10, 1, Vector3(0.45, 1.25, 0.9))
+
+
+static func _knight_back(y: float) -> float:
+	for i in KNIGHT_ROWS.size() - 1:
+		var a: Array = KNIGHT_ROWS[i]
+		var b: Array = KNIGHT_ROWS[i + 1]
+		if y >= a[0] and y <= b[0]:
+			return lerpf(a[1], b[1], (y - a[0]) / (b[0] - a[0]))
+	return KNIGHT_ROWS[KNIGHT_ROWS.size() - 1][1]
 
 
 # ---------------------------------------------------------------------------
 # Materials
 # ---------------------------------------------------------------------------
 
-## Piece theme presets. light/dark are the two bodies; each carries its own
-## translucency and polish so a glass set and a wooden set behave differently.
+## Piece theme presets. light/dark are the two bodies; accent is the metal of
+## the crowns, the cross and the knight's mane.
+const GOLD := {"body": Color(0.92, 0.70, 0.30), "deep": Color(0.55, 0.34, 0.08), "rough": 0.22, "refl": 1.1, "trans": 0.0, "glow": Color(1.0, 0.8, 0.4), "grain": 0.0, "metal": 1.0, "edge": 0.0}
+const SILVER := {"body": Color(0.82, 0.84, 0.88), "deep": Color(0.42, 0.44, 0.50), "rough": 0.20, "refl": 1.0, "trans": 0.0, "glow": Color(0.9, 0.95, 1.0), "grain": 0.0, "metal": 1.0, "edge": 0.0}
 const PIECE_LOOKS := {
+	"wood": {
+		"light": {"body": Color(0.84, 0.74, 0.60), "deep": Color(0.56, 0.44, 0.31), "rough": 0.38, "refl": 0.22, "trans": 0.0, "glow": Color(1.0, 0.9, 0.75), "grain": 0.5, "metal": 0.0, "edge": 0.38},
+		"dark": {"body": Color(0.27, 0.235, 0.21), "deep": Color(0.12, 0.10, 0.09), "rough": 0.34, "refl": 0.35, "trans": 0.0, "glow": Color(0.8, 0.7, 0.6), "grain": 0.5, "metal": 0.0, "edge": 0.30},
+		"accent": GOLD,
+	},
 	"classic": {
-		"light": {"body": Color(0.80, 0.78, 0.74), "deep": Color(0.58, 0.54, 0.48), "rough": 0.16, "refl": 0.38, "trans": 0.45, "glow": Color(1.0, 0.94, 0.84), "grain": 0.0},
-		"dark": {"body": Color(0.06, 0.065, 0.08), "deep": Color(0.015, 0.017, 0.025), "rough": 0.08, "refl": 1.0, "trans": 0.55, "glow": Color(0.45, 0.55, 0.75), "grain": 0.0},
+		"light": {"body": Color(0.76, 0.74, 0.70), "deep": Color(0.48, 0.45, 0.41), "rough": 0.20, "refl": 0.28, "trans": 0.0, "glow": Color(1.0, 0.94, 0.84), "grain": 0.0, "metal": 0.0, "edge": 0.50},
+		"dark": {"body": Color(0.07, 0.075, 0.09), "deep": Color(0.02, 0.022, 0.03), "rough": 0.10, "refl": 0.95, "trans": 0.4, "glow": Color(0.45, 0.55, 0.75), "grain": 0.0, "metal": 0.0, "edge": 0.0},
+		"accent": SILVER,
 	},
 	"royal_wood": {
-		"light": {"body": Color(0.88, 0.74, 0.52), "deep": Color(0.70, 0.52, 0.32), "rough": 0.22, "refl": 0.40, "trans": 0.25, "glow": Color(1.0, 0.85, 0.6), "grain": 0.55},
-		"dark": {"body": Color(0.30, 0.13, 0.07), "deep": Color(0.14, 0.05, 0.025), "rough": 0.20, "refl": 0.55, "trans": 0.25, "glow": Color(0.9, 0.5, 0.3), "grain": 0.55},
+		"light": {"body": Color(0.86, 0.72, 0.50), "deep": Color(0.62, 0.45, 0.26), "rough": 0.30, "refl": 0.30, "trans": 0.0, "glow": Color(1.0, 0.85, 0.6), "grain": 0.6, "metal": 0.0, "edge": 0.35},
+		"dark": {"body": Color(0.30, 0.13, 0.07), "deep": Color(0.14, 0.05, 0.025), "rough": 0.26, "refl": 0.45, "trans": 0.0, "glow": Color(0.9, 0.5, 0.3), "grain": 0.6, "metal": 0.0, "edge": 0.25},
+		"accent": GOLD,
 	},
 	"marble": {
-		"light": {"body": Color(0.90, 0.90, 0.91), "deep": Color(0.72, 0.73, 0.76), "rough": 0.12, "refl": 0.6, "trans": 0.3, "glow": Color(0.95, 0.97, 1.0), "grain": 0.0},
-		"dark": {"body": Color(0.16, 0.17, 0.19), "deep": Color(0.05, 0.05, 0.06), "rough": 0.12, "refl": 0.8, "trans": 0.3, "glow": Color(0.6, 0.65, 0.75), "grain": 0.0},
+		"light": {"body": Color(0.78, 0.78, 0.79), "deep": Color(0.52, 0.53, 0.57), "rough": 0.16, "refl": 0.35, "trans": 0.0, "glow": Color(0.95, 0.97, 1.0), "grain": 0.0, "metal": 0.0, "edge": 0.50},
+		"dark": {"body": Color(0.16, 0.17, 0.19), "deep": Color(0.05, 0.05, 0.06), "rough": 0.12, "refl": 0.8, "trans": 0.3, "glow": Color(0.6, 0.65, 0.75), "grain": 0.0, "metal": 0.0, "edge": 0.0},
+		"accent": SILVER,
 	},
 	"baroque": {
-		"light": {"body": Color(0.86, 0.66, 0.34), "deep": Color(0.55, 0.36, 0.14), "rough": 0.18, "refl": 0.9, "trans": 0.15, "glow": Color(1.0, 0.8, 0.45), "grain": 0.0},
-		"dark": {"body": Color(0.48, 0.50, 0.54), "deep": Color(0.20, 0.21, 0.24), "rough": 0.18, "refl": 0.9, "trans": 0.15, "glow": Color(0.8, 0.85, 0.95), "grain": 0.0},
+		"light": {"body": Color(0.86, 0.66, 0.34), "deep": Color(0.50, 0.32, 0.12), "rough": 0.22, "refl": 0.9, "trans": 0.0, "glow": Color(1.0, 0.8, 0.45), "grain": 0.0, "metal": 0.8, "edge": 0.2},
+		"dark": {"body": Color(0.48, 0.50, 0.54), "deep": Color(0.20, 0.21, 0.24), "rough": 0.22, "refl": 0.9, "trans": 0.0, "glow": Color(0.8, 0.85, 0.95), "grain": 0.0, "metal": 0.8, "edge": 0.2},
+		"accent": GOLD,
 	},
 	"glass": {
-		"light": {"body": Color(0.80, 0.88, 0.92), "deep": Color(0.42, 0.56, 0.64), "rough": 0.06, "refl": 0.9, "trans": 0.9, "glow": Color(0.85, 0.95, 1.0), "grain": 0.0},
-		"dark": {"body": Color(0.10, 0.06, 0.10), "deep": Color(0.03, 0.01, 0.04), "rough": 0.06, "refl": 1.0, "trans": 0.8, "glow": Color(0.7, 0.45, 0.75), "grain": 0.0},
+		"light": {"body": Color(0.74, 0.84, 0.90), "deep": Color(0.36, 0.50, 0.60), "rough": 0.06, "refl": 0.8, "trans": 0.9, "glow": Color(0.85, 0.95, 1.0), "grain": 0.0, "metal": 0.0, "edge": 0.0},
+		"dark": {"body": Color(0.12, 0.06, 0.12), "deep": Color(0.03, 0.01, 0.04), "rough": 0.06, "refl": 1.0, "trans": 0.8, "glow": Color(0.7, 0.45, 0.75), "grain": 0.0, "metal": 0.0, "edge": 0.0},
+		"accent": SILVER,
 	},
 }
 
 
-static func piece_material(theme: String, white: bool) -> ShaderMaterial:
-	var look: Dictionary = PIECE_LOOKS.get(theme, PIECE_LOOKS["classic"])["light" if white else "dark"]
+static func _look_material(look: Dictionary) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = PIECE_SHADER
 	material.set_shader_parameter("body_color", look.body)
@@ -560,15 +602,30 @@ static func piece_material(theme: String, white: bool) -> ShaderMaterial:
 	material.set_shader_parameter("translucency", look.trans)
 	material.set_shader_parameter("glow_color", look.glow)
 	material.set_shader_parameter("grain_amount", look.grain)
+	material.set_shader_parameter("metal", look.metal)
+	material.set_shader_parameter("edge_darken", look.edge)
 	return material
 
 
-static func board_material(light: Color, dark: Color, figure := 0.35) -> ShaderMaterial:
+static func piece_material(theme: String, white: bool) -> ShaderMaterial:
+	var set_look: Dictionary = PIECE_LOOKS.get(theme, PIECE_LOOKS["wood"])
+	return _look_material(set_look["light" if white else "dark"])
+
+
+static func accent_material(theme: String) -> ShaderMaterial:
+	var set_look: Dictionary = PIECE_LOOKS.get(theme, PIECE_LOOKS["wood"])
+	return _look_material(set_look.accent)
+
+
+static func board_material(light: Color, dark: Color, figure := 0.35, grain := 0.0, roughness := 0.12, mirror := 0.42) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = BOARD_SHADER
 	material.set_shader_parameter("light_square", light)
 	material.set_shader_parameter("dark_square", dark)
 	material.set_shader_parameter("figure_amount", figure)
+	material.set_shader_parameter("grain_amount", grain)
+	material.set_shader_parameter("roughness_value", roughness)
+	material.set_shader_parameter("reflection_strength", mirror)
 	return material
 
 

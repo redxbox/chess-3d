@@ -3,6 +3,7 @@ extends SceneTree
 const ChessGame = preload("res://src/chess/chess_game.gd")
 const OfflineAI = preload("res://src/ai/offline_ai.gd")
 const GameArchive = preload("res://src/storage/game_archive.gd")
+const SearchEngine = preload("res://src/ai/search_engine.gd")
 var passed := 0
 var failed := 0
 
@@ -26,6 +27,11 @@ func _init() -> void:
 	_test_pgn_round_trip_from_custom_position()
 	_test_threefold_repetition()
 	_test_offline_ai()
+	_test_search_engine_move_generation()
+	_test_offline_ai_tactics()
+	_test_suggest_move()
+	_test_evaluate_position()
+	_test_professional_time_budget()
 	_test_game_archive()
 	print("Chess tests: %d passed, %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -305,6 +311,91 @@ func _test_offline_ai() -> void:
 			"offline AI returns a legal move on " + difficulty)
 	_expect(OfflineAI.choose_move("", "medium").is_empty(), "offline AI rejects an invalid FEN")
 	_expect(OfflineAI.choose_move(game.to_fen(), "unknown").is_empty() == false, "offline AI falls back to a search depth for an unknown difficulty")
+
+
+
+func _is_legal_in(fen: String, move: Dictionary) -> bool:
+	if move.is_empty():
+		return false
+	var game = ChessGame.new()
+	game.load_fen(fen)
+	for legal in game.legal_moves(move.from):
+		if legal.to == move.to and legal.get("promotion", "") == move.get("promotion", ""):
+			return true
+	return false
+
+
+func _test_search_engine_move_generation() -> void:
+	# Perft counts prove the engine's private board agrees with the rules.
+	var engine = SearchEngine.new()
+	engine.load_fen(ChessGame.START_FEN)
+	_expect(engine.perft(3) == 8902, "search engine perft(3) from the start position is 8902")
+	engine.load_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
+	_expect(engine.perft(2) == 2039, "search engine perft(2) on Kiwipete (castling, en passant, pins) is 2039")
+	engine.load_fen("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1")
+	_expect(engine.perft(2) == 264, "search engine perft(2) with promotions is 264")
+	var hash_before: int = engine.hash
+	for move in engine.legal_moves():
+		engine.make_move(move)
+		engine.unmake_move(move)
+	_expect(engine.hash == hash_before, "make/unmake restores the Zobrist hash")
+
+
+func _test_offline_ai_tactics() -> void:
+	var back_rank := "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"
+	for difficulty in ["medium", "hard"]:
+		var mate := OfflineAI.choose_move(back_rank, difficulty)
+		_expect(not mate.is_empty() and mate.from == Vector2i(0, 7) and mate.to == Vector2i(0, 0),
+			"offline AI finds the back-rank mate in one on " + difficulty)
+	var black_mate := OfflineAI.choose_move("6k1/8/8/8/8/8/r4PPP/6K1 b - - 0 1", "medium")
+	_expect(not black_mate.is_empty() and black_mate.to == Vector2i(0, 7), "offline AI finds a mate in one as Black")
+	var scholar := OfflineAI.choose_move("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", "medium")
+	_expect(not scholar.is_empty() and scholar.to == Vector2i(5, 1), "offline AI plays Qxf7 mate")
+	var hanging := "rnb1kbnr/pppp1ppp/8/3qp3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 0 3"
+	var capture := OfflineAI.choose_move(hanging, "medium")
+	_expect(not capture.is_empty() and capture.to == Vector2i(3, 3) and capture.captured == "q",
+		"offline AI captures a hanging queen")
+	var easy := OfflineAI.choose_move(hanging, "easy")
+	_expect(_is_legal_in(hanging, easy), "easy AI returns a legal move from a tactical position")
+	var promotion := OfflineAI.choose_move("8/P6k/8/8/8/8/6K1/8 w - - 0 1", "medium")
+	_expect(not promotion.is_empty() and promotion.get("promotion", "") == "Q", "offline AI promotes a free pawn to a queen")
+	_expect(OfflineAI.choose_move("6k1/5ppp/8/8/8/8/5PPP/r5K1 w - - 0 1", "hard").is_empty(),
+		"offline AI returns no move when the side to move is checkmated")
+
+
+func _test_suggest_move() -> void:
+	var start := ChessGame.START_FEN
+	_expect(_is_legal_in(start, OfflineAI.suggest_move(start)), "suggest_move returns a legal move from the start position")
+	var middlegame := "r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2NBPN2/PP3PPP/R2QK2R w KQ - 4 8"
+	_expect(_is_legal_in(middlegame, OfflineAI.suggest_move(middlegame)), "suggest_move returns a legal move in a middlegame")
+	var hint := OfflineAI.suggest_move("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
+	_expect(not hint.is_empty() and hint.to == Vector2i(0, 0), "suggest_move points out a mate in one")
+	_expect(OfflineAI.suggest_move("bad fen").is_empty(), "suggest_move rejects an invalid FEN")
+
+
+func _test_evaluate_position() -> void:
+	var up_queen := "rnb1kbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3"
+	var white_score := OfflineAI.evaluate_position(up_queen, 200)
+	_expect(white_score > 600, "evaluate_position is clearly positive when White is up a queen (%d)" % white_score)
+	var down_queen := "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 0 3"
+	var black_score := OfflineAI.evaluate_position(down_queen, 200)
+	_expect(black_score < -600, "evaluate_position is from White's view even with Black to move (%d)" % black_score)
+	var level := OfflineAI.evaluate_position(ChessGame.START_FEN, 200)
+	_expect(absi(level) < 100, "evaluate_position is near level at the start (%d)" % level)
+	var mate_in_one := OfflineAI.evaluate_position("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", 200)
+	_expect(mate_in_one >= 99000, "evaluate_position reports a forced mate as a huge score")
+	var mated := OfflineAI.evaluate_position("6k1/5ppp/8/8/8/8/5PPP/r5K1 w - - 0 1", 200)
+	_expect(mated <= -99000, "evaluate_position reports White checkmated as a huge negative score")
+	_expect(OfflineAI.evaluate_position("k7/8/8/8/8/8/8/7K w - - 0 1", 100) == 0, "bare kings evaluate as a draw")
+
+
+func _test_professional_time_budget() -> void:
+	var busy := "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
+	var started := Time.get_ticks_msec()
+	var chosen := OfflineAI.choose_move(busy, "professional")
+	var elapsed := Time.get_ticks_msec() - started
+	_expect(_is_legal_in(busy, chosen), "professional AI returns a legal move in a busy middlegame")
+	_expect(elapsed <= 3500, "professional AI answers within 3.5 s in a busy middlegame (%d ms)" % elapsed)
 
 
 func _test_game_archive() -> void:

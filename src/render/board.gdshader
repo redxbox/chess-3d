@@ -13,6 +13,7 @@ uniform float reflection_enabled = 0.0;
 uniform sampler2D reflection_tex : source_color, filter_linear, repeat_disable;
 uniform mat4 reflection_matrix;
 uniform float board_top = 0.07;
+uniform float grain_amount : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 world_pos;
 
@@ -61,10 +62,20 @@ void fragment() {
 	float veins = smoothstep(0.62, 0.70, fbm(q * 2.4 + cloud * 2.0)) * 0.5;
 	vec3 base = mix(dark_square, light_square, is_light);
 	base *= 1.0 - figure_amount * detail * (cloud * 0.22 + veins * (is_light > 0.5 ? 0.18 : -0.25));
-	base = mix(base, base * 0.78, seam * 0.6);
+	if (grain_amount > 0.0) {
+		// Parquet: the grain turns a quarter between neighbouring squares.
+		vec2 local = is_light > 0.5 ? g : g.yx;
+		float warp = fbm(vec2(local.x * 0.9, local.y * 5.0) + cell * 5.3) * 9.0;
+		float lines = 0.5 + 0.5 * sin(local.y * 38.0 + warp + sin(local.x * 3.0 + cell.x) * 1.5);
+		lines = pow(lines, 3.0) * (0.6 + 0.6 * noise2(local * vec2(1.5, 9.0) + cell * 3.1));
+		float fibre = noise2(vec2(local.x * 2.0, local.y * 180.0) + cell * 11.0);
+		float gr = (lines * 0.75 + fibre * 0.35) * mix(0.35, 1.0, detail);
+		base *= 1.0 - grain_amount * gr * (is_light > 0.5 ? 0.30 : 0.22);
+	}
+	base = mix(base, base * 0.70, seam * 0.7);
 	ALBEDO = base;
 	ROUGHNESS = roughness_value + seam * 0.3;
-	SPECULAR = 0.5;
+	SPECULAR = mix(0.5, 0.25, grain_amount);
 	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float fresnel = 0.10 + 0.90 * pow(1.0 - ndv, 4.0);
 	vec3 refl = vec3(0.0);

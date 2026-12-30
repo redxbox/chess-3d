@@ -18,6 +18,9 @@ const SOUND_STREAMS := {
 const TitanSet = preload("res://src/render/titan_set.gd")
 const PlanarReflection = preload("res://src/render/planar_reflection.gd")
 const BOARD_SIZE := 8
+## Where the camera rests: a low, close three-quarter view, looking at the
+## centre of the board along its own axis (zoom slides along that axis).
+const CAMERA_HOME := Vector3(0, 9.75, 8.18)
 const SQUARE_SIZE := 1.0
 ## Single source of truth for the in-game version label. project.godot carries
 ## the same value in application/config/version, and export_presets.cfg carries
@@ -42,14 +45,25 @@ const PIECE_KINDS := {"p": "pawn", "r": "rook", "n": "knight", "b": "bishop", "q
 ## shading left on it. Every light square below is under that, and every piece
 ## albedo is a shade off white, for the same reason.
 ## ---------------------------------------------------------------------------
-const BOARD_THEME_ORDER := ["classic", "royal_wood", "jade", "royal_blue"]
-const PIECE_THEME_ORDER := ["classic", "glass", "royal_wood", "marble", "baroque"]
+const BOARD_THEME_ORDER := ["walnut", "classic", "royal_wood", "jade", "royal_blue"]
+const PIECE_THEME_ORDER := ["wood", "classic", "royal_wood", "glass", "marble", "baroque"]
 ## What a fresh install wears. The hand-sculpted set is the one that reads best
 ## on a phone: a carved pawn is legible at the size a phone actually shows it,
 ## where a turned one is a silhouette.
-const DEFAULT_PIECE_THEME := "classic"
+const DEFAULT_PIECE_THEME := "wood"
+const DEFAULT_BOARD_THEME := "walnut"
 
 const BOARD_THEMES := {
+	"walnut": {
+		"label": "ASH & WENGE",
+		"light_square": Color(0.76, 0.66, 0.51),
+		"dark_square": Color(0.20, 0.18, 0.17),
+		"apron": Color(0.62, 0.50, 0.36),
+		"trim": Color(0.62, 0.48, 0.20),
+		"label_color": Color(0.30, 0.22, 0.14),
+		"swatch_light": Color(0.80, 0.70, 0.55),
+		"swatch_dark": Color(0.20, 0.18, 0.17),
+	},
 	"classic": {
 		"model_set": "staunton",
 		"label": "MARBLE & SLATE",
@@ -135,17 +149,27 @@ const BOARD_THEMES := {
 
 ## How each board theme is rendered by the polished board shader and the frame.
 const BOARD_LOOKS := {
-	"classic": {"light": Color(0.68, 0.66, 0.62), "dark": Color(0.12, 0.15, 0.20), "figure": 0.35,
-		"frame": Color(0.10, 0.10, 0.12), "frame_grain": Color(0.04, 0.04, 0.05), "grain": 0.25, "table": Color(0.025, 0.03, 0.04)},
-	"royal_wood": {"light": Color(0.72, 0.57, 0.38), "dark": Color(0.30, 0.13, 0.065), "figure": 0.30,
-		"frame": Color(0.28, 0.12, 0.06), "frame_grain": Color(0.13, 0.05, 0.02), "grain": 1.0, "table": Color(0.09, 0.06, 0.05)},
-	"jade": {"light": Color(0.56, 0.67, 0.57), "dark": Color(0.09, 0.24, 0.18), "figure": 0.45,
-		"frame": Color(0.06, 0.13, 0.11), "frame_grain": Color(0.02, 0.06, 0.05), "grain": 0.3, "table": Color(0.05, 0.08, 0.08)},
-	"royal_blue": {"light": Color(0.76, 0.73, 0.67), "dark": Color(0.10, 0.18, 0.40), "figure": 0.40,
-		"frame": Color(0.07, 0.09, 0.17), "frame_grain": Color(0.03, 0.04, 0.08), "grain": 0.25, "table": Color(0.05, 0.06, 0.09)},
+	"walnut": {"light": Color(0.68, 0.58, 0.45), "dark": Color(0.19, 0.165, 0.15), "figure": 0.0, "grain": 0.8, "rough": 0.5, "mirror": 0.0,
+		"frame": Color(0.56, 0.44, 0.31), "frame_grain": Color(0.38, 0.27, 0.17), "frame_grain_amount": 0.9, "table": Color(0.16, 0.14, 0.13), "background": Color(0.52, 0.46, 0.39)},
+	"classic": {"light": Color(0.56, 0.54, 0.50), "dark": Color(0.14, 0.16, 0.20), "figure": 0.35, "grain": 0.0, "rough": 0.14, "mirror": 0.42,
+		"frame": Color(0.10, 0.10, 0.12), "frame_grain": Color(0.04, 0.04, 0.05), "frame_grain_amount": 0.25, "table": Color(0.03, 0.035, 0.045), "background": Color(0.16, 0.17, 0.20)},
+	"royal_wood": {"light": Color(0.70, 0.55, 0.37), "dark": Color(0.30, 0.14, 0.07), "figure": 0.0, "grain": 0.9, "rough": 0.24, "mirror": 0.25,
+		"frame": Color(0.28, 0.12, 0.06), "frame_grain": Color(0.13, 0.05, 0.02), "frame_grain_amount": 1.0, "table": Color(0.10, 0.07, 0.05), "background": Color(0.20, 0.14, 0.11)},
+	"jade": {"light": Color(0.50, 0.55, 0.48), "dark": Color(0.11, 0.21, 0.17), "figure": 0.40, "grain": 0.0, "rough": 0.16, "mirror": 0.35,
+		"frame": Color(0.06, 0.12, 0.10), "frame_grain": Color(0.02, 0.06, 0.05), "frame_grain_amount": 0.3, "table": Color(0.04, 0.06, 0.06), "background": Color(0.13, 0.17, 0.16)},
+	"royal_blue": {"light": Color(0.58, 0.56, 0.52), "dark": Color(0.15, 0.18, 0.26), "figure": 0.35, "grain": 0.0, "rough": 0.16, "mirror": 0.38,
+		"frame": Color(0.07, 0.09, 0.16), "frame_grain": Color(0.03, 0.04, 0.08), "frame_grain_amount": 0.25, "table": Color(0.04, 0.05, 0.08), "background": Color(0.14, 0.15, 0.20)},
 }
 
 const PIECE_THEMES := {
+	"wood": {
+		"label": "ASH & EBONY",
+		"light": Color(0.84, 0.74, 0.60),
+		"dark": Color(0.27, 0.235, 0.21),
+		"accent": Color(0.92, 0.70, 0.30),
+		"swatch_light": Color(0.86, 0.77, 0.63),
+		"swatch_dark": Color(0.30, 0.26, 0.23),
+	},
 	# The hand-sculpted set, painted the way a carved boxwood set is: warm ivory
 	# against dark walnut, with antique gold in the two rules at the base. Both
 	# albedos are held above the values where a phone turns a dark piece into a
@@ -154,6 +178,7 @@ const PIECE_THEMES := {
 		"label": "CRYSTAL & AMETHYST",
 		"light": Color(0.80, 0.88, 0.92),
 		"dark": Color(0.10, 0.06, 0.10),
+		"accent": Color(0.82, 0.84, 0.88),
 		"swatch_light": Color(0.82, 0.90, 0.95),
 		"swatch_dark": Color(0.22, 0.12, 0.24),
 	},
@@ -241,9 +266,11 @@ var pieces_root := Node3D.new()
 var highlights_root := Node3D.new()
 var decor_root := Node3D.new()
 var coordinates_root := Node3D.new()
+var captured_root := Node3D.new()
 var _mesh_cache: Dictionary = {}
 var _piece_ivory_material: Material
 var _piece_obsidian_material: Material
+var _piece_accent_material: Material
 var selected := Vector2i(-1, -1)
 var selected_moves: Array[Dictionary] = []
 var last_move: Dictionary = {}
@@ -315,7 +342,7 @@ const AUTOSAVE_PATH := "user://autosave.json"
 const PIECE_THEME_PATH := "user://piece_theme.txt"
 const BOARD_THEME_PATH := "user://board_theme.txt"
 var piece_theme := DEFAULT_PIECE_THEME
-var board_theme := "classic"
+var board_theme := DEFAULT_BOARD_THEME
 var _style_button: Button
 ## The style picker is built once, the first time it is opened, and then only
 ## relabelled: it holds 8 cards with ~20 child nodes each and rebuilding that on
@@ -327,8 +354,8 @@ var _theme_apply_button: Button
 var _theme_preview_label: Label
 ## Chosen but not yet applied. Nothing is written and the scene is not reloaded
 ## until the player presses Apply, so they can browse all eight options first.
-var _theme_pick_board := "classic"
-var _theme_pick_piece := "classic"
+var _theme_pick_board := DEFAULT_BOARD_THEME
+var _theme_pick_piece := DEFAULT_PIECE_THEME
 ## Guards the pending move animation so a scene rebuild can never leave
 ## animating_move stuck on true (which would freeze all board input).
 var _move_tween: Tween
@@ -340,6 +367,11 @@ var _needs_full_piece_rebuild := false
 var _left_column_nodes: Array[Control] = []
 var _left_column_base: Dictionary = {}
 var _app_version := APP_VERSION_FALLBACK
+var _hint_move: Dictionary = {}
+var _hint_fen := ""
+var _hint_busy := false
+var _analysis_dialog: AcceptDialog
+var _analysis_busy := false
 
 
 func _ready() -> void:
@@ -361,6 +393,8 @@ func _ready() -> void:
 	highlights_root.name = "Highlights"
 	board.add_child(highlights_root)
 	board.add_child(pieces_root)
+	captured_root.name = "CapturedPieces"
+	board.add_child(captured_root)
 	_has_resumable_game = _load_autosave()
 	if not _has_resumable_game:
 		game.reset()
@@ -412,36 +446,26 @@ func _notification(what: int) -> void:
 
 
 func _setup_environment() -> void:
-	# A dark studio in the spirit of Chess Titans: a deep blue-grey backdrop, one
-	# warm key light that casts soft shadows, a cool fill and a sky ambient that
-	# keeps the undersides of the pieces from going black.
+	# A soft studio: one warm key light with soft shadows, a gentle fill from the
+	# other side and a neutral ambient, so both colours keep their form. The
+	# backdrop colour is set per board theme in _create_board().
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color("141a26")
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("0c1220")
-	sky_material.sky_horizon_color = Color("2a3346")
-	sky_material.ground_horizon_color = Color("1c2230")
-	sky_material.ground_bottom_color = Color("07090e")
-	sky_material.sun_angle_max = 0.0
-	var studio_sky := Sky.new()
-	studio_sky.radiance_size = Sky.RADIANCE_SIZE_64
-	studio_sky.sky_material = sky_material
-	environment.sky = studio_sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.55, 0.58, 0.66)
-	environment.ambient_light_energy = 0.45
+	environment.ambient_light_color = Color(0.64, 0.62, 0.60)
+	environment.ambient_light_energy = 0.48
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.tonemap_exposure = 1.0
 	environment.tonemap_white = 6.0
 	environment.glow_enabled = false
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.06
-	environment.adjustment_saturation = 1.05
-	$KeyLight.light_energy = 1.05
+	environment.adjustment_contrast = 1.05
+	environment.adjustment_saturation = 1.0
+	$KeyLight.light_energy = 1.1
 	$KeyLight.light_color = Color(1.0, 0.95, 0.88)
-	$KeyLight.rotation_degrees = Vector3(-58, -38, 0)
+	$KeyLight.rotation_degrees = Vector3(-55, -30, 0)
 	$KeyLight.shadow_enabled = true
 	$KeyLight.shadow_opacity = 0.9
 	$KeyLight.shadow_bias = 0.04
@@ -449,8 +473,8 @@ func _setup_environment() -> void:
 	$KeyLight.shadow_blur = 2.2
 	$KeyLight.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	$KeyLight.directional_shadow_max_distance = 26.0
-	$FillLight.light_energy = 0.35
-	$FillLight.light_color = Color(0.70, 0.80, 1.0)
+	$FillLight.light_energy = 0.30
+	$FillLight.light_color = Color(0.85, 0.88, 1.0)
 	$FillLight.rotation_degrees = Vector3(-35, 140, 0)
 	$FillLight.shadow_enabled = false
 	$RimLight.light_energy = 0.45
@@ -479,14 +503,15 @@ var _reflection: Node
 func _setup_piece_materials() -> void:
 	_piece_ivory_material = TitanSet.piece_material(piece_theme, true)
 	_piece_obsidian_material = TitanSet.piece_material(piece_theme, false)
+	_piece_accent_material = TitanSet.accent_material(piece_theme)
 
 
 func _create_board() -> void:
-	var palette: Dictionary = BOARD_THEMES.get(board_theme, BOARD_THEMES["classic"])
-	var look: Dictionary = BOARD_LOOKS.get(board_theme, BOARD_LOOKS["classic"])
+	var palette: Dictionary = BOARD_THEMES.get(board_theme, BOARD_THEMES[DEFAULT_BOARD_THEME])
+	var look: Dictionary = BOARD_LOOKS.get(board_theme, BOARD_LOOKS[DEFAULT_BOARD_THEME])
 	# The playing surface: one slab, its top face exactly at BOARD_TOP, which is
 	# the plane _screen_to_square() picks against.
-	_board_material = TitanSet.board_material(look.light, look.dark, look.figure)
+	_board_material = TitanSet.board_material(look.light, look.dark, look.figure, look.grain, look.rough, look.mirror)
 	var slab := MeshInstance3D.new()
 	slab.name = "Squares"
 	var slab_mesh := BoxMesh.new()
@@ -509,7 +534,7 @@ func _create_board() -> void:
 	var frame := MeshInstance3D.new()
 	frame.name = "Frame"
 	frame.mesh = TitanSet.frame_mesh(4.0 * SQUARE_SIZE, frame_profile)
-	frame.material_override = TitanSet.frame_material(look.frame, look.frame_grain, look.grain)
+	frame.material_override = TitanSet.frame_material(look.frame, look.frame_grain, look.frame_grain_amount)
 	frame.layers = TitanSet.LAYER_BOARD
 	board.add_child(frame)
 	# A gold inlay line just inside the coordinate band.
@@ -537,12 +562,71 @@ func _create_board() -> void:
 	var table_material := StandardMaterial3D.new()
 	table_material.albedo_color = look.table
 	table_material.roughness = 1.0
-	table_material.specular = 0.0
+	table_material.metallic_specular = 0.0
 	table.material_override = table_material
 	table.layers = TitanSet.LAYER_BOARD
 	board.add_child(table)
 	_add_board_coordinates()
-	_setup_reflection()
+	_add_capture_trays(look)
+	var environment: Environment = $WorldEnvironment.environment
+	if environment:
+		environment.background_color = look.background
+	if float(look.mirror) > 0.0:
+		_setup_reflection()
+
+
+## Two felt-lined trays beside the board, where captured pieces are stood up.
+func _add_capture_trays(look: Dictionary) -> void:
+	var felt := StandardMaterial3D.new()
+	felt.albedo_color = Color(look.table).lerp(Color(0.10, 0.10, 0.11), 0.4)
+	felt.roughness = 1.0
+	felt.metallic_specular = 0.1
+	var rim := TitanSet.frame_material(look.frame, look.frame_grain, look.frame_grain_amount)
+	for side in [-1.0, 1.0]:
+		var tray := MeshInstance3D.new()
+		tray.name = "CaptureTray"
+		var tray_mesh := BoxMesh.new()
+		tray_mesh.size = Vector3(1.5, 0.10, 8.6)
+		tray.mesh = tray_mesh
+		tray.material_override = rim
+		tray.position = Vector3(side * 5.75, -0.18, 0)
+		tray.layers = TitanSet.LAYER_BOARD
+		board.add_child(tray)
+		var bed := MeshInstance3D.new()
+		var bed_mesh := BoxMesh.new()
+		bed_mesh.size = Vector3(1.34, 0.02, 8.44)
+		bed.mesh = bed_mesh
+		bed.material_override = felt
+		bed.position = Vector3(side * 5.75, -0.12, 0)
+		bed.layers = TitanSet.LAYER_BOARD
+		board.add_child(bed)
+
+
+func _rebuild_captured_display() -> void:
+	for child in captured_root.get_children():
+		child.queue_free()
+	# White's captures (black pieces) stand on the right of White, Black's on
+	# the left, ordered by value so the material balance reads at a glance.
+	var order := "qrbnp"
+	for data in [[game.captured_by_white, 1.0], [game.captured_by_black, -1.0]]:
+		var pieces: Array = data[0].duplicate()
+		pieces.sort_custom(func(a, b): return order.find(String(a).to_lower()) < order.find(String(b).to_lower()))
+		for i in pieces.size():
+			var code := String(pieces[i])
+			var holder := Node3D.new()
+			var column := i % 2
+			var row := i / 2
+			var side: float = data[1]
+			holder.position = Vector3(side * (5.45 + column * 0.6), -0.11, side * (-3.1 + row * 0.95) * -1.0)
+			holder.scale = Vector3.ONE * 0.72
+			var model := MeshInstance3D.new()
+			model.mesh = TitanSet.piece_mesh(_kind_for_code(code), 24)
+			model.set_surface_override_material(0, _body_material(code))
+			if model.mesh.get_surface_count() > 1:
+				model.set_surface_override_material(1, _piece_accent_material)
+			model.rotation.y = PI * 0.5 * side
+			holder.add_child(model)
+			captured_root.add_child(holder)
 
 
 func _setup_reflection() -> void:
@@ -555,7 +639,7 @@ func _setup_reflection() -> void:
 
 
 func _add_board_coordinates() -> void:
-	var label_color: Color = BOARD_THEMES.get(board_theme, BOARD_THEMES["classic"]).label_color
+	var label_color: Color = BOARD_THEMES.get(board_theme, BOARD_THEMES[DEFAULT_BOARD_THEME]).label_color
 	var label_y := BOARD_TOP + 0.031
 	var offset := 4.0 * SQUARE_SIZE + 0.33
 	for index in BOARD_SIZE:
@@ -652,8 +736,11 @@ func _add_piece(kind: String, code: String, file: int, rank: int, body: Material
 	var model := MeshInstance3D.new()
 	model.name = "Body"
 	model.mesh = TitanSet.piece_mesh(kind, _radial_segments())
-	model.material_override = body
+	model.set_surface_override_material(0, body)
+	if model.mesh.get_surface_count() > 1:
+		model.set_surface_override_material(1, _piece_accent_material)
 	model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	model.scale = Vector3.ONE * 1.12
 	# Every piece is modelled facing +Z. White sits on ranks 1-2 (positive Z in
 	# board space) and faces the far side, so it is turned half a revolution.
 	model.rotation.y = PI if is_white else 0.0
@@ -725,6 +812,12 @@ func _create_ui() -> void:
 	undo_button.custom_minimum_size = Vector2(78, 42)
 	undo_button.pressed.connect(_undo)
 	panel.add_child(undo_button)
+
+	var hint_button := Button.new()
+	hint_button.text = "HINT"
+	hint_button.custom_minimum_size = Vector2(72, 42)
+	hint_button.pressed.connect(_request_hint)
+	panel.add_child(hint_button)
 
 	var new_button := Button.new()
 	new_button.text = "NEW"
@@ -948,7 +1041,23 @@ func _create_game_panels() -> void:
 	_game_over_dialog.title = "GAME OVER"
 	_game_over_dialog.min_size = Vector2i(460, 240)
 	_game_over_dialog.confirmed.connect(_show_main_menu)
+	_game_over_dialog.add_button("ANALYZE", true, "analyze")
+	_game_over_dialog.custom_action.connect(func(action: StringName) -> void:
+		if action == &"analyze":
+			_game_over_dialog.hide()
+			_analyze_game()
+	)
 	$UI.add_child(_game_over_dialog)
+	_analysis_dialog = AcceptDialog.new()
+	_analysis_dialog.title = "GAME ANALYSIS"
+	_analysis_dialog.min_size = Vector2i(620, 460)
+	var analysis_text := RichTextLabel.new()
+	analysis_text.name = "Report"
+	analysis_text.bbcode_enabled = true
+	analysis_text.fit_content = false
+	analysis_text.custom_minimum_size = Vector2(580, 380)
+	_analysis_dialog.add_child(analysis_text)
+	$UI.add_child(_analysis_dialog)
 
 	_resign_dialog = ConfirmationDialog.new()
 	_resign_dialog.title = "RESIGN GAME"
@@ -1027,7 +1136,7 @@ func _text(key: String) -> String:
 	var fa := {
 		"continue": "ادامه بازی", "new_ai": "بازی جدید با هوش مصنوعی", "local": "بازی دونفره محلی",
 		"close": "بستن منو", "white": "سفید", "black": "سیاه", "play_as": "بازی با مهره‌های: ",
-		"level": "سطح هوش مصنوعی: ", "easy": "آسان", "medium": "متوسط", "hard": "سخت", "professional": "حرفه‌ای",
+		"analyzing": "در حال تحلیل بازی…", "level": "سطح هوش مصنوعی: ", "easy": "آسان", "medium": "متوسط", "hard": "سخت", "professional": "حرفه‌ای",
 		"white_turn": "نوبت سفید", "black_turn": "نوبت سیاه", "check": " — کیش", "thinking": "هوش مصنوعی در حال فکر کردن...",
 		"moves": "حرکت‌ها", "white_captured": "گرفته‌های سفید: ", "black_captured": "گرفته‌های سیاه: ",
 		"language": "زبان: فارسی", "game_over": "پایان بازی", "resign_confirm": "آیا مطمئن هستید که می‌خواهید تسلیم شوید؟",
@@ -1064,7 +1173,7 @@ func _load_board_theme() -> void:
 	if FileAccess.file_exists(BOARD_THEME_PATH):
 		var file := FileAccess.open(BOARD_THEME_PATH, FileAccess.READ)
 		if file: board_theme = file.get_as_text().strip_edges()
-	if board_theme not in BOARD_THEME_ORDER: board_theme = "classic"
+	if board_theme not in BOARD_THEME_ORDER: board_theme = DEFAULT_BOARD_THEME
 
 
 ## Opens the style screen. The board and the piece set are chosen
@@ -1402,6 +1511,9 @@ func _update_move_history() -> void:
 
 
 func _update_captured_pieces() -> void:
+	var captured_count: int = game.captured_by_white.size() + game.captured_by_black.size()
+	if captured_count != captured_root.get_child_count() or captured_count == 0:
+		_rebuild_captured_display()
 	if not is_instance_valid(_captured_label):
 		return
 	var symbols := {"p": "♟", "n": "♞", "b": "♝", "r": "♜", "q": "♛", "P": "♙", "N": "♘", "B": "♗", "R": "♖", "Q": "♕"}
@@ -1514,7 +1626,7 @@ func _apply_accessibility() -> void:
 	# actually renders with; they have to track _create_board() or the two
 	# disagree. The neutral path leaves the theme's own colours alone.
 	if is_instance_valid(_board_material):
-		var look: Dictionary = BOARD_LOOKS.get(board_theme, BOARD_LOOKS["classic"])
+		var look: Dictionary = BOARD_LOOKS.get(board_theme, BOARD_LOOKS[DEFAULT_BOARD_THEME])
 		var light_square: Color = Color(0.95, 0.94, 0.90) if high_contrast_enabled else look.light
 		var dark_square: Color = Color("263654") if colorblind_enabled else (Color("4a5a78") if high_contrast_enabled else look.dark)
 		_board_material.set_shader_parameter("light_square", light_square)
@@ -1823,6 +1935,95 @@ func _finish_player_move() -> void:
 		_flip_camera_for_local_turn()
 
 
+## Hint: the strongest move for the side to play, shown in green on the board
+## until a move is made.
+func _request_hint() -> void:
+	if game.result != "" or ai_thinking or animating_move or _hint_busy:
+		return
+	if play_vs_ai and game.turn != human_color:
+		return
+	_hint_busy = true
+	var fen := game.to_fen()
+	WorkerThreadPool.add_task(func() -> void:
+		var suggestion := OfflineAI.suggest_move(fen)
+		call_deferred("_show_hint", suggestion, fen)
+	)
+
+
+func _show_hint(suggestion: Dictionary, fen: String) -> void:
+	_hint_busy = false
+	if suggestion.is_empty() or fen != game.to_fen():
+		return
+	_hint_move = suggestion
+	_hint_fen = fen
+	_play_sound("select")
+	_draw_highlights()
+
+
+## Post-game review: every position of the game is scored by the engine, and
+## each move is graded by how much it lost for the side that played it.
+func _analyze_game() -> void:
+	if _analysis_busy or game.history.is_empty():
+		return
+	_analysis_busy = true
+	var replay := ChessRules.new()
+	var fens: Array[String] = []
+	for snapshot in game.history:
+		replay._restore(snapshot)
+		fens.append(replay.to_fen())
+	fens.append(game.to_fen())
+	var notation: Array[String] = game.move_notation.duplicate()
+	var report: RichTextLabel = _analysis_dialog.get_node("Report")
+	report.text = _text("analyzing") if language == "fa" else "Analyzing %d moves…" % notation.size()
+	_analysis_dialog.popup_centered()
+	WorkerThreadPool.add_task(func() -> void:
+		var scores: Array[int] = []
+		for fen in fens:
+			scores.append(OfflineAI.evaluate_position(fen, 220))
+		call_deferred("_show_analysis", scores, notation)
+	)
+
+
+func _show_analysis(scores: Array[int], notation: Array[String]) -> void:
+	_analysis_busy = false
+	var report: RichTextLabel = _analysis_dialog.get_node("Report")
+	var counts := {"white": {"blunder": 0, "mistake": 0, "inaccuracy": 0, "loss": 0}, "black": {"blunder": 0, "mistake": 0, "inaccuracy": 0, "loss": 0}}
+	var worst: Array = []
+	for i in mini(notation.size(), scores.size() - 1):
+		var before := clampi(scores[i], -1500, 1500)
+		var after := clampi(scores[i + 1], -1500, 1500)
+		var white_moved := i % 2 == 0 if game.start_fen.split(" ")[1] == "w" else i % 2 == 1
+		var loss := (before - after) if white_moved else (after - before)
+		loss = maxi(0, loss)
+		var side := "white" if white_moved else "black"
+		counts[side].loss += loss
+		var grade := ""
+		if loss >= 300: grade = "blunder"
+		elif loss >= 150: grade = "mistake"
+		elif loss >= 70: grade = "inaccuracy"
+		if grade != "":
+			counts[side][grade] += 1
+			worst.append({"loss": loss, "move": "%d%s %s" % [i / 2 + 1, "." if white_moved else "...", notation[i]], "grade": grade})
+	worst.sort_custom(func(a, b): return a.loss > b.loss)
+	var fa := language == "fa"
+	var names := {"blunder": "اشتباه بزرگ" if fa else "Blunders", "mistake": "اشتباه" if fa else "Mistakes", "inaccuracy": "بی‌دقتی" if fa else "Inaccuracies"}
+	var text := ""
+	for side in ["white", "black"]:
+		var moves := maxi(1, (notation.size() + (1 if side == "white" else 0)) / 2)
+		var average: float = float(counts[side].loss) / moves
+		var accuracy := clampf(100.0 * exp(-average / 250.0), 0.0, 100.0)
+		text += "[b]%s[/b]  %s %d%%\n" % [(_text("white") if fa else "WHITE") if side == "white" else (_text("black") if fa else "BLACK"), "دقت" if fa else "accuracy", int(round(accuracy))]
+		text += "   %s: %d   %s: %d   %s: %d\n\n" % [names.blunder, counts[side].blunder, names.mistake, counts[side].mistake, names.inaccuracy, counts[side].inaccuracy]
+	if not worst.is_empty():
+		text += "[b]%s[/b]\n" % ("بدترین حرکت‌ها" if fa else "Turning points")
+		for entry in worst.slice(0, 5):
+			var colour := "#e05a4a" if entry.grade == "blunder" else ("#e0a040" if entry.grade == "mistake" else "#d8c870")
+			text += "[color=%s]%s[/color]  −%.1f\n" % [colour, entry.move, entry.loss / 100.0]
+	var final_score: int = scores[scores.size() - 1]
+	text += "\n%s %+.1f" % ["ارزیابی پایانی:" if fa else "Final evaluation:", clampf(final_score / 100.0, -99.0, 99.0)]
+	report.text = text
+
+
 func _play_ai_move() -> void:
 	if game.result != "" or game.turn == human_color:
 		ai_thinking = false
@@ -1992,6 +2193,9 @@ func _draw_highlights() -> void:
 			for file in BOARD_SIZE:
 				if game.board[rank][file] == king_code:
 					_add_highlight(Vector2i(file, rank), check_color, 0.46)
+	if not _hint_move.is_empty() and _hint_fen == game.to_fen():
+		_add_highlight(_hint_move.from, Color(0.25, 0.85, 0.45, 0.55), 0.45)
+		_add_highlight(_hint_move.to, Color(0.25, 0.85, 0.45, 0.75), 0.45)
 	if selected.x >= 0:
 		_add_highlight(selected, Color(1.0, 0.72, 0.05, 0.78 if high_contrast_enabled else 0.62), 0.47)
 	for move in selected_moves:
@@ -2227,8 +2431,8 @@ func _apply_graphics_quality() -> void:
 	$FillLight.shadow_enabled = false
 	# The board mirror is a second, half resolution pass of the pieces only.
 	if is_instance_valid(_reflection):
-		_reflection.set_enabled(quality != "low")
-	get_viewport().msaa_3d = Viewport.MSAA_4X if quality == "high" else Viewport.MSAA_2X
+		_reflection.set_enabled(quality == "high")
+	get_viewport().msaa_3d = Viewport.MSAA_4X if quality == "high" and not OS.has_feature("mobile") else Viewport.MSAA_2X
 	# The 3D render scale is the cheapest lever this renderer has, and it is the
 	# one that actually matters on a weak phone: this is a forward+compatibility
 	# renderer with four directional lights, a shadowed key light and a
@@ -2675,7 +2879,7 @@ func _zoom_camera(factor: float) -> void:
 
 
 func _set_camera_distance(distance: float) -> void:
-	var target_distance := clampf(distance, 8.0, 16.0)
+	var target_distance := clampf(distance, 8.5, 16.0)
 	camera.position = camera.position.normalized() * target_distance
 
 
@@ -2696,7 +2900,7 @@ func _reset_camera() -> void:
 	tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var duration := 0.01 if reduced_motion_enabled else 0.35
 	tween.tween_property(camera_rig, "rotation:y", 0.0, duration)
-	tween.tween_property(camera, "position", Vector3(0, 9.8, 10.8), duration)
+	tween.tween_property(camera, "position", CAMERA_HOME, duration)
 	_haptic(20)
 
 

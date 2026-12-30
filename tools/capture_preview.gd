@@ -76,6 +76,11 @@ func capture_when_ready() -> void:
 		main.call("_apply_graphics_quality")
 	paused = false
 	# A close-up of White's back rank, for reviewing the piece models.
+	if OS.get_environment("CHESS_PREVIEW_CAPTURES") == "1":
+		var preview_game = main.get("game")
+		preview_game.captured_by_white.assign(["p", "n", "p", "b"])
+		preview_game.captured_by_black.assign(["P", "Q", "R"])
+		main.call("_update_captured_pieces")
 	var close := OS.get_environment("CHESS_PREVIEW_CLOSE")
 	var cam := main.get("camera") as Camera3D
 	if close == "1" and is_instance_valid(cam):

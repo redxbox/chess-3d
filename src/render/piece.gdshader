@@ -13,6 +13,8 @@ uniform float translucency : hint_range(0.0, 1.0) = 0.35;
 uniform vec3 glow_color : source_color = vec3(1.0, 0.95, 0.85);
 uniform float grain_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float highlight : hint_range(0.0, 1.0) = 0.0;
+uniform float metal : hint_range(0.0, 1.0) = 0.0;
+uniform float edge_darken : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 local_pos;
 varying vec3 world_normal;
@@ -70,17 +72,29 @@ void fragment() {
 	float depth_mix = clamp(ndv * 1.15, 0.0, 1.0);
 	vec3 albedo = mix(deep_color, body_color, mix(1.0, depth_mix, translucency));
 	if (grain_amount > 0.0) {
-		float rings = sin((length(local_pos.xz) * 70.0 + noise3(local_pos * 9.0) * 6.0 + local_pos.y * 4.0));
-		albedo *= 1.0 - grain_amount * (0.5 + 0.5 * rings) * 0.22;
+		// Long grain running up the piece, warped like a real billet of wood,
+		// with finer fibres between the growth lines.
+		vec3 q = local_pos * vec3(1.0, 0.25, 1.0);
+		float warp = noise3(local_pos * vec3(6.0, 1.5, 6.0)) * 2.0 + noise3(local_pos * 18.0) * 0.4;
+		float lines = 0.5 + 0.5 * sin((q.x * 0.8 + q.z * 0.6) * 95.0 + warp * 6.0);
+		lines = pow(lines, 3.0);
+		float fibre = noise3(local_pos * vec3(140.0, 12.0, 140.0));
+		float g = clamp(lines * 0.8 + fibre * 0.35, 0.0, 1.0);
+		albedo = mix(albedo, deep_color, g * grain_amount * 0.55);
 	}
-	albedo *= mix(0.82, 1.0, smoothstep(0.0, 0.12, local_pos.y));
+	// Darken toward the silhouette so a pale piece stays legible on a pale square.
+	albedo *= mix(1.0, smoothstep(-0.1, 0.75, ndv), edge_darken);
+	albedo *= mix(0.78, 1.0, smoothstep(0.0, 0.12, local_pos.y));
 	ALBEDO = albedo;
 	ROUGHNESS = roughness_value;
 	SPECULAR = specular_value;
 	METALLIC = 0.0;
 	vec3 r = reflect(-v, n);
-	float fresnel = 0.05 + 0.95 * pow(1.0 - ndv, 4.0);
-	vec3 env = studio(r);
+	float fresnel = mix(0.05, 0.65, metal) + (1.0 - mix(0.05, 0.65, metal)) * pow(1.0 - ndv, 4.0);
+	vec3 env = studio(r) * mix(vec3(1.0), body_color * 1.5, metal);
+	if (metal > 0.0) {
+		ALBEDO = albedo * (1.0 - metal * 0.6);
+	}
 	// Light that enters the body and leaves on the far side: a soft glow along the
 	// silhouette that keeps even the darkest set reading as a solid shape.
 	float wrap = pow(1.0 - ndv, 2.0) * translucency;
