@@ -67,7 +67,7 @@ jobs:
         run: |
           mkdir -p build/preview
           # The three looks, each board with the set made for it.
-          for pair in tournament-boxwood malachite-pearl lapis-lapis; do
+          for pair in tournament-boxwood marble-ivory lapis-lapis; do
             board="${pair%%-*}"
             pieces="${pair#*-}"
             name="${pair}.png"
@@ -133,7 +133,7 @@ jobs:
           script: |
             const fs = require('fs');
             const branch = context.ref.replace('refs/heads/', '');
-            for (const name of ['tournament-boxwood.png', 'malachite-pearl.png', 'lapis-lapis.png', 'style-picker.png']) {
+            for (const name of ['tournament-boxwood.png', 'marble-ivory.png', 'lapis-lapis.png', 'style-picker.png']) {
               const path = `docs/previews/${name}`;
               let sha;
               try {

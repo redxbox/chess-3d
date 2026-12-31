@@ -51,8 +51,8 @@ const PIECE_KINDS := {"p": "pawn", "r": "rook", "n": "knight", "b": "bishop", "q
 ## shading left on it. Every light square below is under that, and every piece
 ## albedo is a shade off white, for the same reason.
 ## ---------------------------------------------------------------------------
-const BOARD_THEME_ORDER := ["tournament", "malachite", "lapis"]
-const PIECE_THEME_ORDER := ["boxwood", "pearl", "lapis"]
+const BOARD_THEME_ORDER := ["tournament", "marble", "lapis"]
+const PIECE_THEME_ORDER := ["boxwood", "ivory", "lapis"]
 ## What a fresh install wears.
 const DEFAULT_PIECE_THEME := "boxwood"
 const DEFAULT_BOARD_THEME := "tournament"
@@ -71,13 +71,13 @@ const BOARD_THEMES := {
 		"swatch_light": Color(0.88, 0.76, 0.56),
 		"swatch_dark": Color(0.36, 0.20, 0.10),
 	},
-	# Malachite and mother-of-pearl under a weathered oak frame with silver.
-	"malachite": {
-		"label": "MALACHITE & PEARL",
-		"trim": Color(0.62, 0.64, 0.66),
-		"label_color": Color(0.82, 0.84, 0.84),
-		"swatch_light": Color(0.90, 0.89, 0.86),
-		"swatch_dark": Color(0.06, 0.36, 0.22),
+	# White Calacatta and black Nero Marquina in an ebony frame with a gold rule.
+	"marble": {
+		"label": "MARBLE & GOLD",
+		"trim": Color(0.74, 0.56, 0.22),
+		"label_color": Color(0.92, 0.78, 0.46),
+		"swatch_light": Color(0.88, 0.86, 0.82),
+		"swatch_dark": Color(0.08, 0.08, 0.08),
 	},
 	# Lapis lazuli and travertine in walnut with a gold rule.
 	"lapis": {
@@ -91,28 +91,28 @@ const BOARD_THEMES := {
 
 const BOARD_LOOKS := {
 	"tournament": {"light": Color(0.60, 0.50, 0.36), "dark": Color(0.25, 0.15, 0.085), "felt": Color(0.03, 0.075, 0.05),
-		"light_tex": "maple", "dark_tex": "walnut", "light_mul": Color(0.86, 0.86, 0.86), "dark_mul": Color(0.83, 0.88, 0.94),
+		"light_tex": "maple", "dark_tex": "walnut", "light_mul": Color(0.84, 0.83, 0.79), "dark_mul": Color(0.62, 0.64, 0.68),
 		"figure": 0.0, "grain": 0.0, "rough": 0.30, "mirror": 0.0,
 		"frame": Color(0.19, 0.10, 0.055), "frame_grain": Color(0.12, 0.06, 0.03), "frame_grain_amount": 0.0, "frame_tex": true,
 		"table": Color(0.30, 0.22, 0.17), "table_tex": "leather", "table_tint": Color(0.42, 0.38, 0.36), "background": Color(0.085, 0.085, 0.095)},
-	"malachite": {"light": Color(0.72, 0.71, 0.68), "dark": Color(0.05, 0.30, 0.18), "felt": Color(0.03, 0.08, 0.055),
-		"light_tex": "pearl", "dark_tex": "malachite", "light_mul": Color(0.74, 0.74, 0.73), "dark_mul": Color(0.80, 0.82, 0.80),
-		"figure": 0.0, "grain": 0.0, "rough": 0.16, "mirror": 0.0,
-		"frame": Color(0.17, 0.15, 0.13), "frame_grain": Color(0.10, 0.09, 0.08), "frame_grain_amount": 0.0, "frame_tex": true,
-		"table": Color(0.30, 0.22, 0.17), "table_tex": "walnut", "table_tint": Color(0.30, 0.27, 0.25), "background": Color(0.08, 0.085, 0.08)},
+	"marble": {"light": Color(0.68, 0.67, 0.64), "dark": Color(0.05, 0.05, 0.05), "felt": Color(0.035, 0.035, 0.04),
+		"light_tex": "marble_white", "dark_tex": "marble_black", "light_mul": Color(0.76, 0.75, 0.73), "dark_mul": Color(0.80, 0.80, 0.80),
+		"figure": 0.0, "grain": 0.0, "rough": 0.14, "mirror": 0.0,
+		"frame": Color(0.045, 0.04, 0.038), "frame_grain": Color(0.02, 0.02, 0.02), "frame_grain_amount": 0.0, "frame_tex": false,
+		"table": Color(0.30, 0.29, 0.28), "table_tex": "marble_white", "table_tint": Color(0.34, 0.34, 0.34), "background": Color(0.07, 0.07, 0.075)},
 	"lapis": {"light": Color(0.70, 0.66, 0.57), "dark": Color(0.10, 0.17, 0.46), "felt": Color(0.035, 0.05, 0.11),
-		"light_tex": "travertine", "dark_tex": "lapis", "light_mul": Color(0.74, 0.72, 0.69), "dark_mul": Color(0.82, 0.82, 0.86),
+		"light_tex": "travertine", "dark_tex": "lapis", "light_mul": Color(0.72, 0.70, 0.67), "dark_mul": Color(0.50, 0.52, 0.60),
 		"figure": 0.0, "grain": 0.0, "rough": 0.20, "mirror": 0.0,
 		"frame": Color(0.22, 0.12, 0.065), "frame_grain": Color(0.12, 0.06, 0.03), "frame_grain_amount": 0.0, "frame_tex": true,
 		"table": Color(0.30, 0.22, 0.17), "table_tex": "frame", "table_tint": Color(0.36, 0.32, 0.30), "background": Color(0.08, 0.08, 0.09)},
 }
 
 ## Each board look comes with the set made for it.
-const THEME_PIECES := {"tournament": "boxwood", "malachite": "pearl", "lapis": "lapis"}
+const THEME_PIECES := {"tournament": "boxwood", "marble": "ivory", "lapis": "lapis"}
 
 const PIECE_THEMES := {
 	"boxwood": {"label": "BOXWOOD & EBONY", "swatch_light": Color(0.90, 0.72, 0.46), "swatch_dark": Color(0.12, 0.10, 0.09)},
-	"pearl": {"label": "PEARL & MALACHITE", "swatch_light": Color(0.92, 0.90, 0.85), "swatch_dark": Color(0.06, 0.38, 0.23)},
+	"ivory": {"label": "IVORY & GOLD", "swatch_light": Color(0.92, 0.89, 0.82), "swatch_dark": Color(0.08, 0.08, 0.08)},
 	"lapis": {"label": "TRAVERTINE & LAPIS", "swatch_light": Color(0.90, 0.85, 0.74), "swatch_dark": Color(0.13, 0.22, 0.58)},
 }
 
@@ -304,17 +304,17 @@ func _setup_environment() -> void:
 	environment.background_color = Color("141a26")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.64, 0.62, 0.60)
-	environment.ambient_light_energy = 0.36
+	environment.ambient_light_energy = 0.24
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.tonemap_exposure = 1.0
 	environment.tonemap_white = 6.0
 	environment.glow_enabled = false
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.10
-	environment.adjustment_saturation = 1.0
-	$KeyLight.light_energy = 1.35
-	$KeyLight.light_color = Color(1.0, 0.91, 0.78)
+	environment.adjustment_contrast = 1.16
+	environment.adjustment_saturation = 0.90
+	$KeyLight.light_energy = 1.22
+	$KeyLight.light_color = Color(1.0, 0.89, 0.74)
 	$KeyLight.rotation_degrees = Vector3(-52, -38, 0)
 	$KeyLight.shadow_enabled = true
 	$KeyLight.shadow_opacity = 0.9
@@ -323,11 +323,11 @@ func _setup_environment() -> void:
 	$KeyLight.shadow_blur = 2.2
 	$KeyLight.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	$KeyLight.directional_shadow_max_distance = 26.0
-	$FillLight.light_energy = 0.30
+	$FillLight.light_energy = 0.16
 	$FillLight.light_color = Color(0.85, 0.88, 1.0)
 	$FillLight.rotation_degrees = Vector3(-35, 140, 0)
 	$FillLight.shadow_enabled = false
-	$RimLight.light_energy = 0.75
+	$RimLight.light_energy = 1.0
 	$RimLight.light_color = Color(1.0, 0.92, 0.82)
 	$RimLight.rotation_degrees = Vector3(-20, 175, 0)
 	$RimLight.shadow_enabled = false
@@ -887,10 +887,10 @@ func _reset_result_mood() -> void:
 	for t in _result_tweens:
 		if t is Tween and t.is_valid(): t.kill()
 	_result_tweens.clear()
-	$KeyLight.light_energy = 1.35
-	$KeyLight.light_color = Color(1.0, 0.91, 0.78)
+	$KeyLight.light_energy = 1.22
+	$KeyLight.light_color = Color(1.0, 0.89, 0.74)
 	var environment: Environment = $WorldEnvironment.environment
-	if environment: environment.adjustment_saturation = 1.0
+	if environment: environment.adjustment_saturation = 0.90
 	if is_instance_valid(app_ui): app_ui.hide_result()
 	_sync_pieces()
 

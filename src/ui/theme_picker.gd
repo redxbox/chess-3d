@@ -13,8 +13,8 @@ const UiIconButton = preload("res://src/ui/ui_icon_button.gd")
 const UiSegmented = preload("res://src/ui/ui_segmented.gd")
 
 const NAMES := {
-	"tournament": ["Walnut & Maple", "گردو و افرا"], "malachite": ["Malachite & Pearl", "مالاکیت و صدف"], "lapis": ["Lapis & Travertine", "لاجورد و تراورتن"],
-	"boxwood": ["Boxwood & Ebony", "شمشاد و آبنوس"], "pearl": ["Pearl & Malachite", "صدف و مالاکیت"],
+	"tournament": ["Walnut & Maple", "گردو و افرا"], "marble": ["Marble & Gold", "مرمر و طلا"], "lapis": ["Lapis & Travertine", "لاجورد و تراورتن"],
+	"boxwood": ["Boxwood & Ebony", "شمشاد و آبنوس"], "ivory": ["Ivory & Gold", "عاج و طلا"],
 }
 
 var board_ids: Array = []
