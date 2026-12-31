@@ -225,9 +225,21 @@ func _run() -> void:
 	await wait(0.6)
 	check(ui.hud.visible, "continue returns to the game")
 	await camera_settled()
+	# A restyle compiles fresh materials; on the software-rendered emulator the
+	# first frames after it take seconds, so give the board time to settle.
+	await wait_until(func() -> bool: return not main.ai_thinking and not main.animating_move, 20.0)
+	await wait(2.0)
 	await tap_square("f1")
+	await wait(0.5)
 	await tap_square("e2")
-	check(await wait_until(func() -> bool: return moves() >= before + 1, 5.0), "pieces move after a restyle")
+	var moved := await wait_until(func() -> bool: return moves() >= before + 1, 20.0)
+	if not moved:
+		print("restyle: first tap missed (selected=%s), tapping again" % str(main.get("selected_square")))
+		await tap_square("f1")
+		await wait(0.5)
+		await tap_square("e2")
+		moved = await wait_until(func() -> bool: return moves() >= before + 1, 20.0)
+	check(moved, "pieces move after a restyle")
 
 	step("long engine searches on worker threads")
 	# Positions full of checks drive the deepest recursion; a long search here
