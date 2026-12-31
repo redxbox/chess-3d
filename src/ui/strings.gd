@@ -6,6 +6,7 @@ static var lang := "en"
 const EN := {
 	"app_title": "Chess 3D", "tagline": "Offline • No ads • Hand-sculpted set",
 	"card_continue": "Continue", "card_continue_sub": "Pick up where you left off",
+	"res_win": "Victory", "res_loss": "Defeat", "res_draw": "Draw", "res_white": "White wins", "res_black": "Black wins", "res_moves": "Moves played: %d", "res_review": "Review game",
 	"card_ai": "Play the Computer", "card_ai_sub": "Four levels, from relaxed to ruthless",
 	"card_local": "Two Players", "card_local_sub": "Pass and play on one device",
 	"card_themes": "Boards & Pieces", "card_themes_sub": "Swipe through every style",
@@ -39,6 +40,7 @@ const EN := {
 const FA := {
 	"app_title": "شطرنج سه‌بعدی", "tagline": "آفلاین • بدون تبلیغ • مهره‌های مجسمه‌سازی‌شده",
 	"card_continue": "ادامه بازی", "card_continue_sub": "از همان جایی که ماندید",
+	"res_win": "پیروزی", "res_loss": "شکست", "res_draw": "مساوی", "res_white": "سفید برد", "res_black": "سیاه برد", "res_moves": "تعداد حرکت: %d", "res_review": "مرور بازی",
 	"card_ai": "بازی با کامپیوتر", "card_ai_sub": "چهار سطح، از آرام تا بی‌رحم",
 	"card_local": "دو نفره", "card_local_sub": "روی یک گوشی، نوبتی",
 	"card_themes": "صفحه و مهره", "card_themes_sub": "همه سبک‌ها را ورق بزنید",

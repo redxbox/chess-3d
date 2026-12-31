@@ -17,6 +17,11 @@ const MATE := 100000
 const MATE_BOUND := MATE - 1000
 const INF := 1000000
 const MAX_PLY := 64
+## Deepest the recursion may go. Every GDScript call frame lives on the native
+## stack of a worker thread, and Android gives those threads far less stack
+## than a desktop: a 60-ply line (deep check extensions plus quiescence)
+## overflowed it and killed the app during long hint searches.
+const PLY_LIMIT := 30
 const STACK_SIZE := 1024
 
 const EMPTY := 0
@@ -836,7 +841,7 @@ func quiesce(alpha: int, beta: int, ply: int) -> int:
 	if stop:
 		return 0
 	var stand := evaluate()
-	if ply >= MAX_PLY - 1 or stand >= beta:
+	if ply >= PLY_LIMIT or stand >= beta:
 		return stand
 	if stand > alpha:
 		alpha = stand
@@ -876,7 +881,7 @@ func negamax(depth: int, alpha: int, beta: int, ply: int, can_null: bool) -> int
 		return 0
 	if halfmove >= 100 or _is_repetition() or _is_insufficient():
 		return 0
-	if ply >= MAX_PLY - 1:
+	if ply >= PLY_LIMIT:
 		return evaluate()
 	# Mate distance pruning.
 	alpha = maxi(alpha, -MATE + ply)
@@ -1001,7 +1006,7 @@ func negamax(depth: int, alpha: int, beta: int, ply: int, can_null: bool) -> int
 
 ## Iterative deepening from the loaded position. Returns
 ## {"move": int (0 if none), "score": int (side to move), "depth": int, "nodes": int}.
-func search(time_ms: int, max_depth: int = MAX_PLY - 4) -> Dictionary:
+func search(time_ms: int, max_depth: int = 20) -> Dictionary:
 	var start := Time.get_ticks_usec()
 	deadline_usec = start + time_ms * 1000
 	var soft_usec := start + time_ms * 1000 * 45 / 100

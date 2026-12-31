@@ -189,6 +189,55 @@ func _run() -> void:
 	await tap_square("e2")
 	check(await wait_until(func() -> bool: return moves() >= before + 1, 5.0), "pieces move after a restyle")
 
+	step("long engine searches on worker threads")
+	# Positions full of checks drive the deepest recursion; a long search here
+	# overflowed the worker-thread stack on phones.
+	var done := [0]
+	for fen in ["r1b1k2r/ppppqppp/2n5/4P3/1bB5/2N2Q2/PPP3PP/R1B1K2R w KQkq - 0 1", "6k1/5ppp/8/8/8/2q5/5PPP/1Q4K1 w - - 0 1", "r3k2r/pb1nqppp/1p2pn2/2p5/2PP4/P1N1PN2/1BQ2PPP/R3KB1R w KQkq - 0 1"]:
+		main._run_task(func() -> void:
+			main.OfflineAI.suggest_move(fen, [])
+			main.OfflineAI.evaluate_position(fen, 2500, [])
+			done[0] += 1)
+	check(await wait_until(func() -> bool: return done[0] == 3, 60.0), "deep searches finish without crashing")
+
+	step("capture leaves nothing behind")
+	await wait_until(func() -> bool: return not main.ai_thinking and not main.animating_move, 20.0)
+	main.play_vs_ai = false
+	main.game.load_fen("4k3/8/8/8/8/8/6b1/4K1R1 w - - 0 1")
+	main.last_move = {}
+	main._create_pieces()
+	main._update_status()
+	main._draw_highlights()
+	await wait(0.5)
+	await tap_square("g1")
+	await tap_square("g2")
+	await wait(2.5)
+	var live := 0
+	var on_g2 := 0
+	for piece in main.pieces_root.get_children():
+		if piece.is_queued_for_deletion() or piece.get_meta("captured", false):
+			continue
+		live += 1
+		if piece.get_meta("square", Vector2i(-1, -1)) == Vector2i(6, 6):
+			on_g2 += 1
+	check(live == 3 and on_g2 == 1, "a taken piece leaves the board (%d pieces, %d on g2)" % [live, on_g2])
+
+	step("end of game")
+	main.game.load_fen("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")
+	main.last_move = {}
+	main._create_pieces()
+	main._update_status()
+	await wait(0.5)
+	await tap_square("d1")
+	await tap_square("d8")
+	check(await wait_until(func() -> bool: return ui.result_card.visible, 8.0), "checkmate shows the result card")
+	await wait(2.0)
+	for piece in main.pieces_root.get_children():
+		if String(piece.get_meta("code", "")) == "k":
+			print("KING rot=%s pos=%s" % [piece.rotation, piece.position])
+			check(absf(piece.rotation.x) > 1.2, "the beaten king lies down")
+	get_viewport().get_texture().get_image().save_png(OS.get_user_data_dir() + "/result.png")
+
 	# Frame rate over ten seconds of an idle board, for the record.
 	var frames := Engine.get_frames_drawn()
 	await wait(10.0)

@@ -11,7 +11,9 @@ const SOUND_STREAMS := {
 	"capture": preload("res://assets/audio/capture.wav"),
 	"check": preload("res://assets/audio/check.wav"),
 	"castle": preload("res://assets/audio/castle.wav"),
-	"game_over": preload("res://assets/audio/game_over.wav")
+	"game_over": preload("res://assets/audio/game_over.wav"),
+	"win": preload("res://assets/audio/win.wav"),
+	"lose": preload("res://assets/audio/lose.wav")
 }
 ## The set, the board and the frame are all generated procedurally; see
 ## src/render/titan_set.gd. No model files ship with the game.
@@ -688,9 +690,28 @@ func _create_pieces() -> void:
 ## the same piece kind are reused; only the moved, captured and promoted pieces
 ## are touched. _create_pieces() is still used for resets and quality changes.
 func _sync_pieces() -> void:
+	# One node per occupied square. Anything else - a captured piece whose
+	# animation never finished, a node already on its way out, a duplicate left
+	# by an interrupted move - is removed here, so a taken piece can never stay
+	# standing inside the piece that took it.
 	var existing: Dictionary = {}
 	for piece in pieces_root.get_children():
-		existing[piece.get_meta("square", Vector2i(-1, -1))] = piece
+		if piece.is_queued_for_deletion() or piece.get_meta("captured", false):
+			continue  # a taken piece finishes its fall and frees itself
+		var square: Vector2i = piece.get_meta("square", Vector2i(-1, -1))
+		if square.x < 0 or square.x >= BOARD_SIZE or square.y < 0 or square.y >= BOARD_SIZE:
+			piece.queue_free()
+			continue
+		if existing.has(square):
+			var code_here: String = game.board[square.y][square.x]
+			var keep: Node3D = existing[square]
+			if String(keep.get_meta("code", "")) != code_here and String(piece.get_meta("code", "")) == code_here:
+				keep.queue_free()
+				existing[square] = piece
+			else:
+				piece.queue_free()
+			continue
+		existing[square] = piece
 	for rank in BOARD_SIZE:
 		for file in BOARD_SIZE:
 			var square := Vector2i(file, rank)
@@ -711,6 +732,8 @@ func _sync_pieces() -> void:
 				node.name = _piece_node_name(kind, file, rank)
 				node.set_meta("square", square)
 				node.position = _square_position(file, rank)
+				node.rotation = Vector3.ZERO
+				node.scale = Vector3.ONE
 
 
 func _square_position(file: int, rank: int) -> Vector3:
@@ -944,10 +967,83 @@ func _show_game_over_if_needed() -> void:
 	if game.result == "" or not is_instance_valid(_game_over_dialog):
 		return
 	_archive_completed_game()
-	_game_over_dialog.dialog_text = _translate_result(game.result) + _text("saved_automatically")
-	_game_over_dialog.popup_centered()
-	_play_sound("game_over")
-	_haptic(80)
+	_celebrate_result()
+
+
+var _result_shown := false
+var _result_tweens: Array = []
+
+
+## The end of a game, played as a short scene rather than a dialog: the beaten
+## king tips over, the camera eases in, the light warms for a win or cools for
+## a loss, a chime plays, and a quiet result card fades in.
+func _celebrate_result() -> void:
+	var outcome := "draw"
+	if game.result.begins_with("White wins") or game.result.begins_with("Black wins"):
+		var white_won := game.result.begins_with("White wins")
+		outcome = "win" if (not play_vs_ai or white_won == (human_color == ChessRules.WHITE)) else "loss"
+	var winner_white := game.result.begins_with("White wins")
+	if _result_shown:
+		app_ui.show_result(outcome, _result_title(outcome, winner_white), _translate_result(game.result), game.move_notation.size())
+		return
+	_result_shown = true
+	_haptic(60)
+	var animate := not reduced_motion_enabled
+	if outcome != "draw":
+		var loser_code := "k" if winner_white else "K"
+		for piece in pieces_root.get_children():
+			if String(piece.get_meta("code", "")) == loser_code and not piece.get_meta("captured", false):
+				var fall := create_tween()
+				_result_tweens.append(fall)
+				fall.tween_interval(0.35)
+				var dir := 1.0 if winner_white else -1.0
+				fall.tween_property(piece, "rotation:x", dir * 1.42, 0.75 if animate else 0.01).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				fall.parallel().tween_property(piece, "position:y", piece.position.y + 0.1, 0.75 if animate else 0.01)
+				fall.tween_callback(func() -> void: _play_sound("capture"))
+				fall.tween_property(piece, "rotation:x", dir * 1.36, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+				fall.tween_property(piece, "rotation:x", dir * 1.42, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	var mood := create_tween().set_parallel(true)
+	_result_tweens.append(mood)
+	mood.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	var environment: Environment = $WorldEnvironment.environment
+	if outcome == "win":
+		mood.tween_property($KeyLight, "light_energy", 1.6, 1.6)
+		mood.tween_property($KeyLight, "light_color", Color(1.0, 0.88, 0.72), 1.6)
+	elif outcome == "loss":
+		mood.tween_property($KeyLight, "light_energy", 0.95, 1.6)
+		if environment: mood.tween_property(environment, "adjustment_saturation", 0.55, 1.6)
+	if animate and play_vs_ai:
+		mood.tween_property(camera, "position", CAMERA_HOME * 0.86, 3.0)
+		mood.tween_property(camera_rig, "rotation:y", camera_rig.rotation.y + 0.22, 3.0)
+	get_tree().create_timer(0.9 if outcome != "draw" else 0.4).timeout.connect(func() -> void:
+		_play_sound("win" if outcome == "win" else ("lose" if outcome == "loss" else "game_over")))
+	get_tree().create_timer(1.5 if animate else 0.1).timeout.connect(func() -> void:
+		if game.result != "" and is_instance_valid(app_ui):
+			app_ui.show_result(outcome, _result_title(outcome, winner_white), _translate_result(game.result), game.move_notation.size()))
+
+
+func _result_title(outcome: String, winner_white: bool) -> String:
+	if outcome == "draw":
+		return Strings.t("res_draw")
+	if not play_vs_ai:
+		return Strings.t("res_white" if winner_white else "res_black")
+	return Strings.t("res_win" if outcome == "win" else "res_loss")
+
+
+## Undoes the end-of-game scene when the game goes on (undo) or a new one starts.
+func _reset_result_mood() -> void:
+	if not _result_shown:
+		return
+	_result_shown = false
+	for t in _result_tweens:
+		if t is Tween and t.is_valid(): t.kill()
+	_result_tweens.clear()
+	$KeyLight.light_energy = 1.35
+	$KeyLight.light_color = Color(1.0, 0.91, 0.78)
+	var environment: Environment = $WorldEnvironment.environment
+	if environment: environment.adjustment_saturation = 1.0
+	if is_instance_valid(app_ui): app_ui.hide_result()
+	_sync_pieces()
 
 
 func _toggle_accessibility(setting: String) -> void:
@@ -1218,14 +1314,8 @@ func _play_move(move: Dictionary) -> void:
 	_needs_full_piece_rebuild = move.has("promotion")
 	last_move = move.duplicate(true)
 	_haptic(35 if move.captured != "" else 22)
-	if move.has("castle"):
-		_play_sound("castle")
-	elif move.captured != "":
-		_play_sound("capture")
-	else:
-		_play_sound("move")
-	if game.is_in_check(game.turn):
-		_play_sound("check")
+	_landing_sound = "castle" if move.has("castle") else ("capture" if move.captured != "" else "move")
+	_landing_check = game.is_in_check(game.turn)
 	selected = Vector2i(-1, -1)
 	selected_moves.clear()
 	_draw_highlights()
@@ -1375,14 +1465,8 @@ func _apply_ai_choice(chosen: Dictionary, request_generation: int) -> void:
 		return
 	_needs_full_piece_rebuild = chosen.has("promotion")
 	last_move = chosen.duplicate(true)
-	if chosen.has("castle"):
-		_play_sound("castle")
-	elif chosen.captured != "":
-		_play_sound("capture")
-	else:
-		_play_sound("move")
-	if game.is_in_check(game.turn):
-		_play_sound("check")
+	_landing_sound = "castle" if chosen.has("castle") else ("capture" if chosen.captured != "" else "move")
+	_landing_check = game.is_in_check(game.turn)
 	_animate_board_move(chosen, _finish_ai_move)
 
 
@@ -1406,6 +1490,15 @@ func _refresh_pieces_after_move() -> void:
 		_sync_pieces()
 
 
+var _landing_sound := ""
+var _landing_check := false
+
+
+## A move the way a hand makes it: the piece lifts, travels on a soft arc
+## (higher for a knight, which jumps), leans a touch into the direction of
+## travel and settles onto its square, and the click is heard on landing. A
+## captured piece is knocked over as the attacker arrives and slides off
+## toward its tray.
 func _animate_board_move(move: Dictionary, finished: Callable) -> void:
 	animating_move = true
 	var moving_piece: Node3D
@@ -1414,38 +1507,98 @@ func _animate_board_move(move: Dictionary, finished: Callable) -> void:
 	if move.get("en_passant", false):
 		captured_square = Vector2i(move.to.x, move.from.y)
 	for piece in pieces_root.get_children():
+		if piece.is_queued_for_deletion() or piece.get_meta("captured", false):
+			continue
 		var square: Vector2i = piece.get_meta("square", Vector2i(-1, -1))
-		if square == move.from:
+		if square == move.from and moving_piece == null:
 			moving_piece = piece
-		elif square == captured_square:
+		elif square == captured_square and captured_piece == null:
 			captured_piece = piece
 	if not is_instance_valid(moving_piece):
 		animating_move = false
+		_play_landing_sound()
 		finished.call()
 		return
-	# The rules engine already applied the move, so re-tag the node to its new
-	# square right away. The piece sync below can then reuse this node instead of
-	# rebuilding all thirty-two pieces after every single move.
 	moving_piece.set_meta("square", move.to)
 	moving_piece.name = _piece_node_name(String(moving_piece.get_meta("kind", "pawn")), move.to.x, move.to.y)
-	var target := Vector3((move.to.x - 3.5) * SQUARE_SIZE, 0.12, (move.to.y - 3.5) * SQUARE_SIZE)
-	var midpoint := (moving_piece.position + target) * 0.5
-	midpoint.y = 0.75
-	var tween := create_tween()
-	tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	var first_duration := 0.01 if reduced_motion_enabled else 0.13
-	var second_duration := 0.01 if reduced_motion_enabled else 0.15
-	tween.tween_property(moving_piece, "position", midpoint, first_duration)
-	tween.tween_property(moving_piece, "position", target, second_duration)
 	if is_instance_valid(captured_piece):
-		_spawn_capture_effect(captured_piece.position, move.captured)
-		var capture_tween := create_tween().set_parallel(true)
-		var capture_duration := 0.01 if reduced_motion_enabled else 0.2
-		capture_tween.tween_property(captured_piece, "scale", Vector3.ZERO, capture_duration)
-		capture_tween.tween_property(captured_piece, "position:y", -0.25, capture_duration)
+		# Tagged at once, so nothing can mistake it for a live piece again.
+		captured_piece.set_meta("captured", true)
+		captured_piece.set_meta("square", Vector2i(-1, -1))
+	var start := moving_piece.position
+	var target := _square_position(move.to.x, move.to.y)
+	var distance := Vector2(target.x - start.x, target.z - start.z).length()
+	var is_knight := String(moving_piece.get_meta("kind", "")) == "knight"
+	var lift := 0.55 if is_knight else clampf(0.18 + distance * 0.06, 0.2, 0.42)
+	var duration := 0.01 if reduced_motion_enabled else clampf(0.30 + distance * 0.035, 0.32, 0.52)
+	var heading := Vector2(target.x - start.x, target.z - start.z).normalized() if distance > 0.01 else Vector2.ZERO
+	var tween := create_tween()
+	tween.tween_method(func(t: float) -> void:
+		if not is_instance_valid(moving_piece):
+			return
+		# Smootherstep along the ground, a sine arc in the air.
+		var e := t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+		var p := start.lerp(target, e)
+		p.y = start.y + sin(PI * t) * lift
+		moving_piece.position = p
+		# Lean into the travel while accelerating, straighten while braking.
+		var lean := sin(PI * t) * 0.10 * (1.0 - 2.0 * t)
+		moving_piece.rotation = Vector3(heading.y * lean, 0.0, -heading.x * lean), 0.0, 1.0, duration)
+	# A short settle on landing.
+	if not reduced_motion_enabled:
+		tween.tween_callback(_play_landing_sound)
+		tween.tween_property(moving_piece, "scale", Vector3(1.03, 0.96, 1.03), 0.05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tween.tween_property(moving_piece, "scale", Vector3.ONE, 0.09).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	else:
+		tween.tween_callback(_play_landing_sound)
+	if is_instance_valid(captured_piece):
+		_animate_capture(captured_piece, start, target, duration)
 	_move_tween = tween
 	_move_finished_callback = finished
 	tween.finished.connect(_on_move_animation_finished)
+
+
+func _play_landing_sound() -> void:
+	if _landing_sound != "":
+		_play_sound(_landing_sound)
+		_haptic(35 if _landing_sound == "capture" else 18)
+	if _landing_check:
+		_play_sound("check")
+	_landing_sound = ""
+	_landing_check = false
+
+
+## The taken piece is struck just before the attacker lands: it tips over,
+## away from the attacker, slides toward its side of the table and sinks out
+## of sight; the tray then shows it standing.
+func _animate_capture(piece: Node3D, attacker_from: Vector3, attacker_to: Vector3, attacker_time: float) -> void:
+	var push := Vector2(attacker_to.x - attacker_from.x, attacker_to.z - attacker_from.z)
+	push = push.normalized() if push.length() > 0.01 else Vector2(0, 1)
+	var tray_side := 1.0 if String(piece.get_meta("code", "p")) == String(piece.get_meta("code", "p")).to_lower() else -1.0
+	var origin := piece.position
+	var away := Vector3(push.x * 0.35 + tray_side * 0.25, 0.0, push.y * 0.35)
+	var tip_axis := Vector3(push.y, 0.0, -push.x).normalized()
+	if reduced_motion_enabled:
+		piece.queue_free()
+		return
+	var ref: WeakRef = weakref(piece)
+	get_tree().create_timer(2.0).timeout.connect(func() -> void:
+		var node: Object = ref.get_ref()
+		if node is Node: (node as Node).queue_free())
+	var tween := create_tween()
+	tween.tween_interval(attacker_time * 0.72)
+	tween.tween_callback(func() -> void:
+		if is_instance_valid(piece): _spawn_capture_effect(origin, String(piece.get_meta("code", "p"))))
+	tween.tween_method(func(t: float) -> void:
+		if not is_instance_valid(piece):
+			return
+		var e := 1.0 - pow(1.0 - t, 3.0)
+		piece.position = origin + away * e + Vector3(0, -0.02 * t, 0)
+		piece.basis = Basis(tip_axis, -1.35 * minf(1.0, t * 1.6)) if tip_axis.length() > 0.5 else Basis()
+		, 0.0, 1.0, 0.34)
+	tween.tween_property(piece, "position:y", origin.y - 0.6, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(piece, "scale", Vector3.ONE * 0.6, 0.22)
+	tween.tween_callback(piece.queue_free)
 
 
 ## Single funnel for the animation callback. A tween that is killed before it
@@ -1595,6 +1748,8 @@ func _translate_result(value: String) -> String:
 func _update_status() -> void:
 	if not is_instance_valid(app_ui):
 		return
+	if game.result == "" and _result_shown:
+		_reset_result_mood()
 	var alert := false
 	var text := ""
 	if game.result != "":

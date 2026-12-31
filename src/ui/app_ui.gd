@@ -12,11 +12,13 @@ const UiSegmented = preload("res://src/ui/ui_segmented.gd")
 const GameHud = preload("res://src/ui/game_hud.gd")
 const MainMenu = preload("res://src/ui/main_menu.gd")
 const ThemePicker = preload("res://src/ui/theme_picker.gd")
+const UiResult = preload("res://src/ui/ui_result.gd")
 
 var game: Node
 var hud := GameHud.new()
 var menu := MainMenu.new()
 var picker := ThemePicker.new()
+var result_card := UiResult.new()
 var _sheets := {}
 var _pending_level := "medium"
 var _pending_color := "white"
@@ -33,6 +35,8 @@ func setup(main: Node) -> void:
 	add_child(hud)
 	add_child(menu)
 	add_child(picker)
+	add_child(result_card)
+	result_card.chosen.connect(_on_result_choice)
 	hud.undo_pressed.connect(func() -> void: game.request_undo())
 	hud.hint_pressed.connect(func() -> void: game.request_hint())
 	hud.view_pressed.connect(func() -> void: game.request_view_reset())
@@ -72,8 +76,23 @@ func set_safe_area(margins: Rect2) -> void:
 	picker.set_safe_area(margins)
 
 
+func _on_result_choice(id: String) -> void:
+	match id:
+		"new_game": game.request_new_game()
+		"review": game.request_analysis()
+		"main_menu": game.request_main_menu()
+
+
+func show_result(outcome: String, title: String, how: String, plies: int) -> void:
+	result_card.show_card(outcome, title, how, plies)
+
+
+func hide_result() -> void:
+	result_card.hide_card()
+
+
 func any_modal_open() -> bool:
-	if menu.visible or picker.visible:
+	if menu.visible or picker.visible or result_card.visible:
 		return true
 	for key in _sheets:
 		if is_instance_valid(_sheets[key]) and _sheets[key].visible:
