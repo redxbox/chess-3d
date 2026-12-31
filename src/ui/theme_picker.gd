@@ -89,7 +89,8 @@ func open(boards: Array, pieces: Array, board_now: String, piece_now: String) ->
 	current_piece = piece_now
 	pick_board = board_now
 	pick_piece = piece_now
-	_tabs.set_options([["boards", Strings.t("boards")], ["pieces", Strings.t("pieces")]], "boards")
+	_tabs.visible = false
+	_summary.visible = false
 	_title.text = Strings.t("choose_style")
 	_apply.text = Strings.t("done")
 	_switch_tab("boards")
@@ -119,7 +120,7 @@ func _switch_tab(tab: String) -> void:
 	var items := []
 	for id in ids:
 		items.append({"id": id, "title": _display_name(id), "subtitle": "",
-			"texture": UiKit.art(("board_" if tab == "boards" else "piece_") + id),
+			"texture": UiKit.art(("theme_" if tab == "boards" else "piece_") + id),
 			"badge": id == (pick_board if tab == "boards" else pick_piece)})
 	_carousel.set_items(items, maxi(0, ids.find(pick_board if tab == "boards" else pick_piece)))
 	_layout()

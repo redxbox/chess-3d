@@ -53,7 +53,7 @@ func capture_when_ready() -> void:
 	if OS.get_environment("CHESS_PREVIEW_LANG") == "fa":
 		main.call("set_setting", "language", "fa")
 	var ui = main.get("app_ui")
-	if screen != "menu" and screen != "onboarding":
+	if screen != "menu" and screen != "onboarding" and screen != "menusetup":
 		main.call("continue_game")
 	var fen := OS.get_environment("CHESS_PREVIEW_FEN")
 	if fen == "empty":
@@ -64,11 +64,17 @@ func capture_when_ready() -> void:
 	elif fen != "":
 		main.game.load_fen(fen)
 		main.call("_create_pieces")
+	var sel := OS.get_environment("CHESS_PREVIEW_SELECT")
+	if sel != "":
+		main.call("_select_square", Vector2i(sel.unicode_at(0) - 97, 8 - int(sel.substr(1, 1))))
 	if ui != null:
 		match screen:
 			"picker": ui.picker.open(main.BOARD_THEME_ORDER, main.PIECE_THEME_ORDER, main.board_theme, main.piece_theme)
 			"settings": ui.open_settings()
 			"setup": ui.open_match_setup()
+			"menusetup":
+				ui.show_menu(false)
+				ui.open_match_setup()
 			"pause": ui.open_pause()
 			"learn": ui.open_learn()
 			"bare": ui.hud.hide()

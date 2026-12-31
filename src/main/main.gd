@@ -107,6 +107,9 @@ const BOARD_LOOKS := {
 		"table": Color(0.30, 0.22, 0.17), "table_tex": "frame", "table_tint": Color(0.36, 0.32, 0.30), "background": Color(0.08, 0.08, 0.09)},
 }
 
+## Each board look comes with the set made for it.
+const THEME_PIECES := {"tournament": "boxwood", "malachite": "pearl", "lapis": "lapis"}
+
 const PIECE_THEMES := {
 	"boxwood": {"label": "BOXWOOD & EBONY", "swatch_light": Color(0.90, 0.72, 0.46), "swatch_dark": Color(0.12, 0.10, 0.09)},
 	"pearl": {"label": "PEARL & MALACHITE", "swatch_light": Color(0.92, 0.90, 0.85), "swatch_dark": Color(0.06, 0.38, 0.23)},
@@ -711,10 +714,17 @@ func _load_board_theme() -> void:
 		var file := FileAccess.open(BOARD_THEME_PATH, FileAccess.READ)
 		if file: board_theme = file.get_as_text().strip_edges()
 	if board_theme not in BOARD_THEME_ORDER: board_theme = DEFAULT_BOARD_THEME
+	# A look is one choice now: the board decides the set.
+	piece_theme = THEME_PIECES.get(board_theme, DEFAULT_PIECE_THEME)
 
 
 ## Saves both choices and rebuilds the board and the pieces in place, so a
 ## swipe in the style carousels shows on the live board straight away.
+## Switches to one of the three looks: its board and its matching set.
+func apply_theme(theme_id: String) -> void:
+	apply_styles(theme_id, THEME_PIECES.get(theme_id, DEFAULT_PIECE_THEME))
+
+
 func apply_styles(board_id: String, piece_id: String) -> void:
 	if board_id == board_theme and piece_id == piece_theme:
 		return
@@ -1493,27 +1503,57 @@ func _spawn_capture_effect(position: Vector3, captured_code: String) -> void:
 func _draw_highlights() -> void:
 	for child in highlights_root.get_children():
 		child.queue_free()
+	# Markers have to read on busy stone as well as on plain wood, so each one
+	# is a bright shape with a dark rim rather than a faint tint.
 	if not last_move.is_empty():
-		_add_highlight(last_move.from, Color(0.22, 0.52, 0.9, 0.32), 0.44)
-		_add_highlight(last_move.to, Color(0.22, 0.52, 0.9, 0.48), 0.44)
-	var check_color := Color(0.95, 0.46, 0.10, 0.70) if colorblind_enabled else Color(0.82, 0.16, 0.12, 0.64)
-	var move_color := Color(0.20, 0.56, 0.85, 0.66) if colorblind_enabled else Color(0.72, 0.56, 0.25, 0.58)
+		_add_highlight(last_move.from, Color(0.98, 0.80, 0.30, 0.30), 0.46)
+		_add_highlight(last_move.to, Color(0.98, 0.80, 0.30, 0.45), 0.46)
+	var check_color := Color(0.95, 0.46, 0.10, 0.80) if colorblind_enabled else Color(0.90, 0.14, 0.10, 0.75)
+	var move_color := Color(0.30, 0.70, 1.0, 0.95) if colorblind_enabled else Color(1.0, 0.90, 0.55, 0.95)
 	if game.result == "" and game.is_in_check(game.turn):
 		var king_code := "K" if game.turn == ChessRules.WHITE else "k"
 		for rank in BOARD_SIZE:
 			for file in BOARD_SIZE:
 				if game.board[rank][file] == king_code:
-					_add_highlight(Vector2i(file, rank), check_color, 0.46)
+					_add_highlight(Vector2i(file, rank), check_color, 0.47)
+					_add_ring(Vector2i(file, rank), Color(1.0, 0.25, 0.15, 0.95), 0.40, 0.47)
 	if not _hint_move.is_empty() and _hint_fen == game.to_fen():
-		_add_highlight(_hint_move.from, Color(0.25, 0.85, 0.45, 0.55), 0.45)
-		_add_highlight(_hint_move.to, Color(0.25, 0.85, 0.45, 0.75), 0.45)
+		_add_highlight(_hint_move.from, Color(0.25, 0.85, 0.45, 0.45), 0.45)
+		_add_ring(_hint_move.from, Color(0.30, 1.0, 0.50, 0.95), 0.38, 0.46)
+		_add_highlight(_hint_move.to, Color(0.25, 0.85, 0.45, 0.60), 0.45)
+		_add_ring(_hint_move.to, Color(0.30, 1.0, 0.50, 0.95), 0.38, 0.46)
 	if selected.x >= 0:
-		_add_highlight(selected, Color(1.0, 0.72, 0.05, 0.78 if high_contrast_enabled else 0.62), 0.47)
+		_add_highlight(selected, Color(1.0, 0.78, 0.20, 0.40), 0.47)
+		_add_ring(selected, Color(1.0, 0.82, 0.30, 1.0), 0.39, 0.47)
 	for move in selected_moves:
-		_add_highlight(move.to, move_color, 0.18 if move.captured == "" else 0.38)
+		if move.captured == "":
+			_add_highlight(move.to, Color(0.0, 0.0, 0.0, 0.55), 0.17)
+			_add_highlight(move.to, move_color, 0.125, 0.11)
+		else:
+			_add_ring(move.to, Color(0.0, 0.0, 0.0, 0.5), 0.36, 0.48)
+			_add_ring(move.to, move_color, 0.38, 0.46, 0.11)
 
 
-func _add_highlight(square: Vector2i, color: Color, radius: float) -> void:
+func _add_ring(square: Vector2i, color: Color, inner: float, outer: float, y := 0.1) -> void:
+	var key := "ring:%s:%s" % [inner, outer]
+	if not _mesh_cache.has(key):
+		var mesh := TorusMesh.new()
+		mesh.inner_radius = inner
+		mesh.outer_radius = outer
+		mesh.rings = 40
+		mesh.ring_segments = 6
+		_mesh_cache[key] = mesh
+	var marker := MeshInstance3D.new()
+	marker.mesh = _mesh_cache[key]
+	marker.scale = Vector3(1.0, 0.12, 1.0)
+	marker.material_override = _highlight_material(color)
+	marker.layers = TitanSet.LAYER_BOARD
+	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	marker.position = Vector3((square.x - 3.5) * SQUARE_SIZE, y, (square.y - 3.5) * SQUARE_SIZE)
+	highlights_root.add_child(marker)
+
+
+func _add_highlight(square: Vector2i, color: Color, radius: float, y := 0.1) -> void:
 	var marker := MeshInstance3D.new()
 	# The disc geometry and the material are shared between every marker, so a
 	# full highlight redraw allocates nothing but the markers themselves.
@@ -1521,7 +1561,7 @@ func _add_highlight(square: Vector2i, color: Color, radius: float) -> void:
 	marker.material_override = _highlight_material(color)
 	marker.layers = TitanSet.LAYER_BOARD
 	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	marker.position = Vector3((square.x - 3.5) * SQUARE_SIZE, 0.1, (square.y - 3.5) * SQUARE_SIZE)
+	marker.position = Vector3((square.x - 3.5) * SQUARE_SIZE, y, (square.y - 3.5) * SQUARE_SIZE)
 	highlights_root.add_child(marker)
 
 

@@ -99,16 +99,21 @@ func _run() -> void:
 	# Home -> Play the computer -> Start (as White, easy).
 	await touch(center_of(ui.menu._buttons.ai))
 	await wait(0.5)
-	var setup = ui._sheets.get("setup")
-	check(setup != null and setup.visible, "match setup opens from the home screen")
-	if setup == null:
+	var setup = ui.setup_screen
+	check(setup.visible, "match setup opens from the home screen")
+	if not setup.visible:
 		ui.open_match_setup()
 		await wait(0.5)
-		setup = ui._sheets.get("setup")
-	main.ai_difficulty = "easy"
-	main.human_color = 0
-	var start_button: Control = setup.content.get_child(setup.content.get_child_count() - 1)
-	await touch(center_of(start_button))
+	# Picking a theme switches the board and its own set together.
+	await touch(center_of(setup._theme_cards["lapis"]))
+	await wait(0.8)
+	check(main.board_theme == "lapis" and main.piece_theme == "lapis", "a theme card switches board and pieces together")
+	await touch(center_of(setup._theme_cards["tournament"]))
+	await wait(0.8)
+	await touch(center_of(setup._level_cards["easy"]))
+	await touch(center_of(setup._color_tokens["white"]))
+	check(setup.level == "easy" and setup.color == "white", "difficulty and side can be tapped")
+	await touch(center_of(setup.start_button))
 	await wait(0.6)
 	check(not ui.menu.visible and ui.hud.visible, "game starts and the HUD shows")
 

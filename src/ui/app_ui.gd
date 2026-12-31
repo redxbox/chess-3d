@@ -13,15 +13,20 @@ const GameHud = preload("res://src/ui/game_hud.gd")
 const MainMenu = preload("res://src/ui/main_menu.gd")
 const ThemePicker = preload("res://src/ui/theme_picker.gd")
 const UiResult = preload("res://src/ui/ui_result.gd")
+const MatchSetup = preload("res://src/ui/match_setup.gd")
 
 var game: Node
 var hud := GameHud.new()
 var menu := MainMenu.new()
 var picker := ThemePicker.new()
 var result_card := UiResult.new()
+var setup_screen := MatchSetup.new()
 var _sheets := {}
 var _pending_level := "medium"
 var _pending_color := "white"
+var _setup_started := false
+var _menu_before_setup := false
+var _hud_before_setup := false
 var _safe := Rect2()
 
 
@@ -35,6 +40,7 @@ func setup(main: Node) -> void:
 	add_child(hud)
 	add_child(menu)
 	add_child(picker)
+	add_child(setup_screen)
 	add_child(result_card)
 	result_card.chosen.connect(_on_result_choice)
 	hud.undo_pressed.connect(func() -> void: game.request_undo())
@@ -44,7 +50,18 @@ func setup(main: Node) -> void:
 	hud.menu_pressed.connect(open_pause)
 	menu.action.connect(_on_menu_action)
 	menu.style_changed.connect(func(b: String, p: String) -> void: game.apply_styles(b, p))
-	picker.applied.connect(func(b: String, p: String) -> void: game.apply_styles(b, p))
+	picker.applied.connect(func(b: String, _p: String) -> void: game.apply_theme(b))
+	setup_screen.theme_picked.connect(func(id: String) -> void: game.apply_theme(id))
+	setup_screen.start_requested.connect(func(level: String, color: String) -> void:
+		_setup_started = true
+		game.start_ai_game_with(level, 0 if color == "white" else 1)
+	)
+	setup_screen.closed.connect(func() -> void:
+		if not _setup_started and _menu_before_setup:
+			menu.show()
+		elif not _setup_started and _hud_before_setup:
+			hud.show()
+	)
 	picker.done.connect(func() -> void:
 		var f := FileAccess.open(ONBOARDED_PATH, FileAccess.WRITE)
 		if f: f.store_string("1")
@@ -74,6 +91,7 @@ func set_safe_area(margins: Rect2) -> void:
 	hud.set_safe_area(margins)
 	menu.set_safe_area(margins)
 	picker.set_safe_area(margins)
+	setup_screen.set_safe_area(margins)
 
 
 func _on_result_choice(id: String) -> void:
@@ -92,7 +110,7 @@ func hide_result() -> void:
 
 
 func any_modal_open() -> bool:
-	if menu.visible or picker.visible or result_card.visible:
+	if menu.visible or picker.visible or setup_screen.visible or result_card.visible:
 		return true
 	for key in _sheets:
 		if is_instance_valid(_sheets[key]) and _sheets[key].visible:
@@ -108,6 +126,9 @@ func back() -> bool:
 		if is_instance_valid(sheet) and sheet.visible:
 			sheet.close()
 			return true
+	if setup_screen.visible:
+		setup_screen.close()
+		return true
 	if picker.visible:
 		picker.close()
 		return true
@@ -132,7 +153,9 @@ func hide_menu() -> void:
 		if is_instance_valid(_sheets[key]):
 			_sheets[key].hide()
 	picker.hide()
-	if menu.visible:
+	var from_setup := setup_screen.visible and _menu_before_setup
+	setup_screen.hide()
+	if menu.visible or from_setup:
 		var tween := create_tween()
 		tween.tween_property(menu, "modulate:a", 0.0, 0.18)
 		tween.tween_callback(menu.hide)
@@ -196,39 +219,16 @@ func _after_styles(menu_was_open: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func open_match_setup() -> void:
-	var sheet := _sheet("setup", Strings.t("match_setup"), 620.0)
-	_pending_level = game.ai_difficulty
-	_pending_color = "white" if game.human_color == 0 else "black"
-	sheet.content.add_child(UiSheet.section(Strings.t("difficulty")))
-	var levels := UiSegmented.new()
-	levels.set_options([["easy", Strings.t("easy")], ["medium", Strings.t("medium")], ["hard", Strings.t("hard")], ["professional", Strings.t("professional")]], _pending_level)
-	sheet.content.add_child(levels)
-	var level_hint := UiKit.label(Strings.t(_pending_level + "_hint"), 15, UiKit.INK_MUTED)
-	level_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sheet.content.add_child(level_hint)
-	levels.selected.connect(func(id: String) -> void:
-		_pending_level = id
-		level_hint.text = Strings.t(id + "_hint")
-	)
-	sheet.content.add_child(UiSheet.section(Strings.t("play_as")))
-	var colors := UiSegmented.new()
-	colors.set_options([["white", Strings.t("white")], ["black", Strings.t("black")], ["random", Strings.t("random")]], _pending_color)
-	colors.selected.connect(func(id: String) -> void: _pending_color = id)
-	sheet.content.add_child(colors)
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 6)
-	sheet.content.add_child(spacer)
-	var start := UiKit.button(Strings.t("start"), true, 21)
-	start.custom_minimum_size = Vector2(0, 60)
-	start.pressed.connect(func() -> void:
-		var color := _pending_color
-		if color == "random":
-			color = "white" if randi() % 2 == 0 else "black"
-		sheet.hide()
-		game.start_ai_game_with(_pending_level, 0 if color == "white" else 1)
-	)
-	sheet.content.add_child(start)
-	sheet.open()
+	_setup_started = false
+	_menu_before_setup = menu.visible
+	_hud_before_setup = hud.visible
+	menu.hide()
+	hud.hide()
+	var names := {}
+	for id in game.BOARD_THEME_ORDER:
+		names[id] = picker._display_name(id)
+	setup_screen.open(game.ai_difficulty, "white" if game.human_color == 0 else "black",
+		game.BOARD_THEME_ORDER, game.board_theme, names)
 
 
 # ---------------------------------------------------------------------------
