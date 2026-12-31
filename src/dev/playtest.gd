@@ -223,11 +223,14 @@ func _run() -> void:
 	check(live == 3 and on_g2 == 1, "a taken piece leaves the board (%d pieces, %d on g2)" % [live, on_g2])
 
 	step("end of game")
+	await wait_until(func() -> bool: return not main.animating_move, 10.0)
+	await wait(1.5)  # let the local-turn camera flip finish
 	main.game.load_fen("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")
 	main.last_move = {}
 	main._create_pieces()
 	main._update_status()
-	await wait(0.5)
+	main.camera_rig.rotation.y = 0.0
+	await wait(1.0)
 	await tap_square("d1")
 	await tap_square("d8")
 	check(await wait_until(func() -> bool: return ui.result_card.visible, 8.0), "checkmate shows the result card")
