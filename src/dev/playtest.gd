@@ -48,6 +48,33 @@ func touch(canvas_pos: Vector2, index := 0) -> void:
 	await get_tree().process_frame
 
 
+## A finger that goes down at one point, slides through `path` and lifts.
+func swipe(points: Array, index := 0) -> void:
+	var t := get_viewport().get_final_transform()
+	var down := InputEventScreenTouch.new()
+	down.index = index
+	down.position = t * Vector2(points[0])
+	down.pressed = true
+	Input.parse_input_event(down)
+	await get_tree().process_frame
+	var last: Vector2 = down.position
+	for i in range(1, points.size()):
+		var drag := InputEventScreenDrag.new()
+		drag.index = index
+		drag.position = t * Vector2(points[i])
+		drag.relative = drag.position - last
+		last = drag.position
+		Input.parse_input_event(drag)
+		await get_tree().process_frame
+	var up := InputEventScreenTouch.new()
+	up.index = index
+	up.position = last
+	up.pressed = false
+	Input.parse_input_event(up)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
 func center_of(control: Control) -> Vector2:
 	var xf := control.get_global_transform_with_canvas()
 	return xf.origin + control.size * xf.get_scale() * 0.5
@@ -119,8 +146,16 @@ func _run() -> void:
 
 	await camera_settled()
 	step("first move")
-	# First move by tapping.
-	await tap_square("e2")
+	# A long drag across empty squares must not spin the board.
+	var yaw_before: float = main.camera_rig.rotation.y
+	var a := square_point("c5")
+	await swipe([a, a + Vector2(40, 0), a + Vector2(120, 6), a + Vector2(220, 10)])
+	await wait(0.3)
+	check(absf(main.camera_rig.rotation.y - yaw_before) < 0.001, "dragging the board does not turn it")
+	# First move by tapping; the first tap wobbles a little, like a real finger.
+	var e2 := square_point("e2")
+	await swipe([e2, e2 + Vector2(4, 2), e2 + Vector2(7, 3)])
+	await wait(0.2)
 	await tap_square("e4")
 	check(await wait_until(func() -> bool: return moves() >= 1, 5.0), "tapping e2 then e4 plays a move")
 	check(await wait_until(func() -> bool: return moves() >= 2 and not main.ai_thinking and not main.animating_move), "the computer answers")

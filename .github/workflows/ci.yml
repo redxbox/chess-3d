@@ -245,6 +245,26 @@ jobs:
             exit 1
           fi
           printf '## APK identity\n\n| field | value |\n| --- | --- |\n| version name | `%s` |\n| version code | `%s` |\n\nInstall this build; **About** reports `%s`.\n' "$got_name" "$got_code" "$got_name" >> "$GITHUB_STEP_SUMMARY"
+      - name: Export smaller release APK
+        shell: bash
+        env:
+          # Signed with the same debug key as the debug APK, so it installs over
+          # it on a phone. A store upload needs the real release key instead.
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /root/debug.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
+        run: |
+          set +e
+          godot --headless --path . --export-release "Android" build/android/chess-3d-release.apk > build/android/export-release.log 2>&1
+          status=$?
+          tail -8 build/android/export-release.log
+          if [ "$status" -ne 0 ] || [ ! -s build/android/chess-3d-release.apk ]; then
+            echo "::error title=Release export failed::see the step log"
+            exit 1
+          fi
+          printf '## APK size\n\n| build | size |\n| --- | --- |\n| debug | %s |\n| release | %s |\n' \
+            "$(du -h build/android/chess-3d.apk | cut -f1)" "$(du -h build/android/chess-3d-release.apk | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          ls -la build/android/*.apk
       - name: Export x86_64 APK for the emulator test
         shell: bash
         run: |
@@ -269,7 +289,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: chess-3d-v${{ steps.appversion.outputs.version }}-code${{ steps.appversion.outputs.code }}-build-${{ github.run_number }}
-          path: build/android/chess-3d.apk
+          path: |
+            build/android/chess-3d.apk
+            build/android/chess-3d-release.apk
           if-no-files-found: error
           retention-days: 14
 

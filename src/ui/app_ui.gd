@@ -264,6 +264,7 @@ func open_settings() -> void:
 	_switch_row(sheet, "music", "music")
 	_switch_row(sheet, "vibration", "vibration")
 	_switch_row(sheet, "clock", "clock", "clock_hint")
+	_switch_row(sheet, "board_rotate", "board_rotate", "board_rotate_hint")
 	sheet.content.add_child(UiSheet.section(Strings.t("graphics")))
 	var gfx := UiSegmented.new()
 	gfx.custom_minimum_size = Vector2(340, 0)

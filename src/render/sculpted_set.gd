@@ -25,8 +25,8 @@ static func piece_mesh(kind: String) -> Mesh:
 	return _meshes[kind]
 
 
-## Decodes one of the shipped JPEGs once. Phones on LOW quality get the 1k
-## diffuse, everything else the 2k one.
+## Decodes one of the shipped JPEGs once. The detail map is grey (the shader
+## only reads its brightness) and the AO map is the occlusion channel alone.
 static func _texture(name: String) -> Texture2D:
 	if _textures.has(name):
 		return _textures[name]
@@ -65,14 +65,14 @@ static func piece_material(theme: String, white: bool, kind: String, high_detail
 	material.set_shader_parameter("metal", look.metal)
 	material.set_shader_parameter("edge_darken", look.edge)
 	var side := "white" if white else "black"
-	var diffuse := "%s_diff_%s" % [side, "2k" if high_detail else "1k"]
+	var diffuse := side + "_detail"
 	var detail := _texture(diffuse)
 	if detail:
 		material.set_shader_parameter("use_maps", true)
 		material.set_shader_parameter("detail_map", detail)
 		material.set_shader_parameter("detail_mean", _means.get(diffuse, 0.8))
-		material.set_shader_parameter("normal_tex", _texture(side + "_nor_gl_1k"))
-		material.set_shader_parameter("arm_tex", _texture(side + "_arm_1k"))
+		material.set_shader_parameter("normal_tex", _texture(side + "_normal"))
+		material.set_shader_parameter("arm_tex", _texture(side + "_ao"))
 		# Glass and polished stone keep less of the painted wear.
 		material.set_shader_parameter("detail_strength", look.get("detail", 0.25 if look.trans > 0.5 else 0.55))
 	if look.has("pattern"):

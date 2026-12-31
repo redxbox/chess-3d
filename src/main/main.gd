@@ -156,6 +156,14 @@ var reduced_motion_enabled := false
 var coordinates_enabled := true
 var colorblind_enabled := false
 var large_text_enabled := false
+## Dragging empty board space turns the camera only when the player asks for
+## it in Settings: on a phone a finger resting on the board kept spinning it.
+var board_rotate_enabled := false
+var _press_position := Vector2.ZERO
+## How far a finger must travel before a touch counts as a drag, in pixels
+## (about 4% of the screen height, so the same on every phone).
+func _drag_slop() -> float:
+	return maxf(18.0, get_viewport().get_visible_rect().size.y * 0.04)
 var sound_enabled := true
 var sound_volume := 0.75
 var music_enabled := true
@@ -1858,6 +1866,7 @@ func _save_autosave() -> void:
 		"coordinates": coordinates_enabled,
 		"colorblind": colorblind_enabled,
 		"large_text": large_text_enabled,
+		"board_rotate": board_rotate_enabled,
 		"camera_yaw": camera_rig.rotation.y,
 		"camera_distance": camera.position.length(),
 		"camera_composition_version": 2,
@@ -1907,6 +1916,7 @@ func _load_autosave() -> bool:
 	coordinates_enabled = bool(parsed.get("coordinates", true))
 	colorblind_enabled = bool(parsed.get("colorblind", false))
 	large_text_enabled = bool(parsed.get("large_text", false))
+	board_rotate_enabled = bool(parsed.get("board_rotate", false))
 	play_vs_ai = bool(parsed.get("play_vs_ai", true))
 	human_color = int(parsed.get("human_color", ChessRules.WHITE))
 	ai_difficulty = parsed.get("ai_difficulty", "medium")
@@ -2025,6 +2035,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pointer_moved = _touches.size() > 1
 			_last_pointer = event.position
 			if _touches.size() == 1:
+				_press_position = event.position
+			if _touches.size() == 1:
 				var pressed_square := _screen_to_square(event.position)
 				if pressed_square.x >= 0:
 					var pressed_piece: String = game.board[pressed_square.y][pressed_square.x]
@@ -2058,12 +2070,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				_zoom_camera(_pinch_distance / new_distance)
 			_pinch_distance = new_distance
 			_pointer_moved = true
-		elif event.relative.length() > 3.0:
+		elif _pointer_moved or event.position.distance_to(_press_position) > _drag_slop():
+			# Small wobbles while tapping are ignored: only a deliberate drag
+			# moves a piece or (when allowed) turns the board.
 			_pointer_moved = true
 			if _drag_piece_from.x >= 0:
 				_drag_piece_active = true
 				_update_drag_marker(event.position)
-			else:
+			elif board_rotate_enabled:
 				_rotate_camera(event.relative)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -2079,7 +2093,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _dragging:
 		if event.relative.length() > 3.0:
 			_pointer_moved = true
-			_rotate_camera(event.relative)
+			if board_rotate_enabled:
+				_rotate_camera(event.relative)
 	elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
 		_zoom_camera(0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1)
 
@@ -2129,7 +2144,7 @@ func _set_camera_distance(distance: float) -> void:
 
 
 func _rotate_camera(relative: Vector2) -> void:
-	camera_rig.rotate_y(-relative.x * 0.006)
+	camera_rig.rotate_y(-relative.x * 0.0035)
 	camera_rig.rotation.y = wrapf(camera_rig.rotation.y, -PI, PI)
 
 
@@ -2223,6 +2238,7 @@ func get_setting(key: String) -> Variant:
 		"motion": return reduced_motion_enabled
 		"coordinates": return coordinates_enabled
 		"large_text": return large_text_enabled
+		"board_rotate": return board_rotate_enabled
 	return null
 
 
@@ -2253,6 +2269,10 @@ func set_setting(key: String, value: Variant) -> void:
 			_needs_full_piece_rebuild = false
 			_apply_graphics_quality()
 			_create_pieces()
+		"board_rotate":
+			board_rotate_enabled = bool(value)
+			if not board_rotate_enabled:
+				request_view_reset()
 		"show_fps":
 			show_fps = bool(value)
 			if is_instance_valid(app_ui): app_ui.hud.fps_label.visible = show_fps
@@ -2322,7 +2342,7 @@ func learn_text(page: String) -> String:
 		return "[b]Chess 3D • Version " + _version_label() + "[/b]\n\nA fully offline 3D chess game made with Godot. No account, ads, tracking or network connection.\n\n[b]Engine[/b]\nGodot Engine, MIT License. © 2014-present Godot Engine contributors; © 2007-2014 Juan Linietsky, Ariel Manzur.\n\n[b]Pieces[/b]\n\"Chess Set\" by Rico Cilliers, Poly Haven, CC0.\n\n[b]Font[/b]\nVazirmatn by Saber Rastikerdar, SIL Open Font License 1.1.\n\n[b]Game content[/b]\nCode, board, interface and audio are original to this project."
 	if fa:
 		return "[b]شروع سریع[/b]\n\n۱. روی یکی از مهره‌هایتان بزنید؛ خانه‌های مجاز روشن می‌شوند.\n۲. روی خانه روشن بزنید یا مهره را بکشید.\n۳. از شاه محافظت کنید؛ خانه قرمز یعنی کیش. مات، پات، تکرار و قانون ۵۰ حرکت خودکار تشخیص داده می‌شوند.\n۴. با دو انگشت بزرگ‌نمایی کنید و با کشیدن روی فضای خالی دوربین را بچرخانید. دکمه «دید» دوربین را برمی‌گرداند.\n۵. «راهنما» بهترین حرکت را سبز نشان می‌دهد و «برگشت» حرکت را پس می‌گیرد.\n۶. بعد از بازی، «تحلیل بازی» دقت و اشتباه‌ها را نشان می‌دهد."
-	return "[b]Quick start[/b]\n\n1. Tap one of your pieces; its legal squares light up.\n2. Tap a lit square, or drag the piece there.\n3. Protect your king: a red square means check. Checkmate, stalemate, repetition and the 50-move rule are detected automatically.\n4. Pinch to zoom and drag empty space to orbit. View puts the camera back.\n5. Hint shows the best move in green; Undo takes a move back.\n6. After a game, Analyze shows each side's accuracy and the turning points."
+	return "[b]Quick start[/b]\n\n1. Tap one of your pieces; its legal squares light up.\n2. Tap a lit square, or drag the piece there.\n3. Protect your king: a red square means check. Checkmate, stalemate, repetition and the 50-move rule are detected automatically.\n4. Pinch to zoom. Turning the board by dragging can be switched on in Settings; View puts the camera back.\n5. Hint shows the best move in green; Undo takes a move back.\n6. After a game, Analyze shows each side's accuracy and the turning points."
 
 
 var _eval_generation := 0
