@@ -25,6 +25,11 @@ uniform float detail_strength : hint_range(0.0, 1.0) = 0.6;
 // Metal crown: everything above accent_height (in piece space) is gilded.
 uniform float accent_height = 99.0;
 uniform vec3 accent_color : source_color = vec3(0.92, 0.70, 0.30);
+// Stone sets: a real stone texture wrapped round the piece.
+uniform bool use_pattern = false;
+uniform sampler2D pattern_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float pattern_mix = 0.0;
+uniform float pattern_gain = 1.0;
 
 varying vec3 local_pos;
 varying vec3 world_normal;
@@ -103,6 +108,11 @@ void fragment() {
 		float fibre = noise3(local_pos * vec3(140.0, 12.0, 140.0));
 		float g = clamp(lines * 0.8 + fibre * 0.35, 0.0, 1.0);
 		albedo = mix(albedo, deep_color, g * grain_amount * 0.55);
+	}
+	if (use_pattern) {
+		vec2 puv = vec2(atan(local_pos.x, local_pos.z) * 0.3183 + 0.5, local_pos.y * 0.9);
+		vec3 stone = texture(pattern_tex, puv).rgb * pattern_gain;
+		albedo = mix(albedo, stone * mix(1.0, depth_mix, 0.4), pattern_mix);
 	}
 	// Darken toward the silhouette so a pale piece stays legible on a pale square.
 	albedo *= mix(1.0, smoothstep(-0.1, 0.75, ndv), edge_darken);

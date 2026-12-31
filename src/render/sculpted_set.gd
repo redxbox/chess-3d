@@ -51,7 +51,7 @@ static func piece_material(theme: String, white: bool, kind: String, high_detail
 	var key := "%s/%s/%s/%s" % [theme, white, kind, high_detail]
 	if _materials.has(key):
 		return _materials[key]
-	var set_look: Dictionary = TitanSet.PIECE_LOOKS.get(theme, TitanSet.PIECE_LOOKS["wood"])
+	var set_look: Dictionary = TitanSet.PIECE_LOOKS.get(theme, TitanSet.PIECE_LOOKS["boxwood"])
 	var look: Dictionary = set_look["light" if white else "dark"]
 	var material := ShaderMaterial.new()
 	material.shader = PIECE_SHADER
@@ -74,7 +74,12 @@ static func piece_material(theme: String, white: bool, kind: String, high_detail
 		material.set_shader_parameter("normal_tex", _texture(side + "_nor_gl_1k"))
 		material.set_shader_parameter("arm_tex", _texture(side + "_arm_1k"))
 		# Glass and polished stone keep less of the painted wear.
-		material.set_shader_parameter("detail_strength", 0.25 if look.trans > 0.5 else 0.55)
+		material.set_shader_parameter("detail_strength", look.get("detail", 0.25 if look.trans > 0.5 else 0.55))
+	if look.has("pattern"):
+		material.set_shader_parameter("use_pattern", true)
+		material.set_shader_parameter("pattern_tex", TitanSet.wood_texture(look.pattern))
+		material.set_shader_parameter("pattern_mix", look.pattern_mix)
+		material.set_shader_parameter("pattern_gain", look.pattern_gain)
 	material.set_shader_parameter("accent_height", 99.0 if set_look.get("no_accent", false) else ACCENT_HEIGHT.get(kind, 99.0))
 	material.set_shader_parameter("accent_color", set_look.accent.body)
 	_materials[key] = material

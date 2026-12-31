@@ -13,12 +13,8 @@ const UiIconButton = preload("res://src/ui/ui_icon_button.gd")
 const UiSegmented = preload("res://src/ui/ui_segmented.gd")
 
 const NAMES := {
-	"tournament": ["Walnut & Maple", "گردو و افرا"], "boxwood": ["Boxwood & Ebony", "شمشاد و آبنوس"],
-	"walnut": ["Ash & Wenge", "زبان‌گنجشک و ونگه"], "classic": ["Marble & Slate", "مرمر و سنگ لوح"],
-	"royal_wood": ["Royal Rosewood", "رزوود سلطنتی"], "jade": ["Imperial Jade", "یشم امپراتوری"],
-	"royal_blue": ["Midnight Blue", "آبی نیمه‌شب"],
-	"wood": ["Ash & Ebony", "چوب روشن و آبنوس"], "glass": ["Crystal & Amethyst", "کریستال و آمتیست"],
-	"marble": ["Carrara Marble", "مرمر کارارا"], "baroque": ["Gold & Silver", "طلا و نقره"],
+	"tournament": ["Walnut & Maple", "گردو و افرا"], "malachite": ["Malachite & Pearl", "مالاکیت و صدف"], "lapis": ["Lapis & Travertine", "لاجورد و تراورتن"],
+	"boxwood": ["Boxwood & Ebony", "شمشاد و آبنوس"], "pearl": ["Pearl & Malachite", "صدف و مالاکیت"],
 }
 
 var board_ids: Array = []

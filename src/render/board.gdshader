@@ -18,7 +18,9 @@ uniform float grain_amount : hint_range(0.0, 1.0) = 0.0;
 uniform bool use_wood = false;
 uniform sampler2D light_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D dark_tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform float wood_gain = 0.86;
+uniform float wood_gain = 1.0;
+uniform vec3 light_mul = vec3(1.0);
+uniform vec3 dark_mul = vec3(1.0);
 
 varying vec3 world_pos;
 
@@ -81,7 +83,7 @@ void fragment() {
 		vec2 offset = vec2(hash21(cell), hash21(cell + 7.3));
 		vec2 uv = fract(g) * 0.5 + offset;
 		vec3 wood = is_light > 0.5 ? texture(light_tex, uv).rgb : texture(dark_tex, uv).rgb;
-		base = wood * wood_gain * mix(dark_square, light_square, is_light) / mix(vec3(0.30, 0.17, 0.09), vec3(0.70, 0.58, 0.42), is_light);
+		base = wood * wood_gain * mix(dark_mul, light_mul, is_light);
 	}
 	base = mix(base, base * 0.70, seam * 0.7);
 	ALBEDO = base;

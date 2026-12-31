@@ -92,35 +92,22 @@ const PIECE_LOOKS := {
 		"accent": GOLD,
 		"no_accent": true,
 	},
-	"wood": {
-		"light": {"body": Color(0.84, 0.74, 0.60), "deep": Color(0.56, 0.44, 0.31), "rough": 0.38, "refl": 0.22, "trans": 0.0, "glow": Color(1.0, 0.9, 0.75), "grain": 0.5, "metal": 0.0, "edge": 0.38},
-		"dark": {"body": Color(0.27, 0.235, 0.21), "deep": Color(0.12, 0.10, 0.09), "rough": 0.34, "refl": 0.35, "trans": 0.0, "glow": Color(0.8, 0.7, 0.6), "grain": 0.5, "metal": 0.0, "edge": 0.30},
-		"accent": GOLD,
-	},
-	"classic": {
-		"light": {"body": Color(0.76, 0.74, 0.70), "deep": Color(0.48, 0.45, 0.41), "rough": 0.20, "refl": 0.28, "trans": 0.0, "glow": Color(1.0, 0.94, 0.84), "grain": 0.0, "metal": 0.0, "edge": 0.50},
-		"dark": {"body": Color(0.07, 0.075, 0.09), "deep": Color(0.02, 0.022, 0.03), "rough": 0.10, "refl": 0.95, "trans": 0.4, "glow": Color(0.45, 0.55, 0.75), "grain": 0.0, "metal": 0.0, "edge": 0.0},
+	# Pearl and malachite: lustrous ivory nacre against banded green stone,
+	# silver on the crowns.
+	"pearl": {
+		"light": {"body": Color(0.80, 0.79, 0.75), "deep": Color(0.58, 0.57, 0.55), "rough": 0.14, "refl": 0.55, "trans": 0.15, "glow": Color(0.95, 0.95, 1.0), "grain": 0.0, "metal": 0.0, "edge": 0.30,
+			"pattern": "pearl", "pattern_mix": 0.55, "pattern_gain": 0.85, "detail": 0.2},
+		"dark": {"body": Color(0.06, 0.34, 0.20), "deep": Color(0.02, 0.14, 0.08), "rough": 0.12, "refl": 0.75, "trans": 0.15, "glow": Color(0.5, 0.9, 0.7), "grain": 0.0, "metal": 0.0, "edge": 0.0,
+			"pattern": "malachite", "pattern_mix": 0.92, "pattern_gain": 0.78, "detail": 0.2},
 		"accent": SILVER,
 	},
-	"royal_wood": {
-		"light": {"body": Color(0.86, 0.72, 0.50), "deep": Color(0.62, 0.45, 0.26), "rough": 0.30, "refl": 0.30, "trans": 0.0, "glow": Color(1.0, 0.85, 0.6), "grain": 0.6, "metal": 0.0, "edge": 0.35},
-		"dark": {"body": Color(0.30, 0.13, 0.07), "deep": Color(0.14, 0.05, 0.025), "rough": 0.26, "refl": 0.45, "trans": 0.0, "glow": Color(0.9, 0.5, 0.3), "grain": 0.6, "metal": 0.0, "edge": 0.25},
+	# Travertine and lapis lazuli, gold on the crowns.
+	"lapis": {
+		"light": {"body": Color(0.80, 0.74, 0.62), "deep": Color(0.58, 0.52, 0.42), "rough": 0.30, "refl": 0.25, "trans": 0.0, "glow": Color(1.0, 0.92, 0.8), "grain": 0.0, "metal": 0.0, "edge": 0.30,
+			"pattern": "travertine", "pattern_mix": 0.8, "pattern_gain": 0.88, "detail": 0.25},
+		"dark": {"body": Color(0.10, 0.17, 0.48), "deep": Color(0.03, 0.06, 0.20), "rough": 0.14, "refl": 0.7, "trans": 0.1, "glow": Color(0.5, 0.6, 1.0), "grain": 0.0, "metal": 0.0, "edge": 0.0,
+			"pattern": "lapis", "pattern_mix": 0.92, "pattern_gain": 0.8, "detail": 0.2},
 		"accent": GOLD,
-	},
-	"marble": {
-		"light": {"body": Color(0.78, 0.78, 0.79), "deep": Color(0.52, 0.53, 0.57), "rough": 0.16, "refl": 0.35, "trans": 0.0, "glow": Color(0.95, 0.97, 1.0), "grain": 0.0, "metal": 0.0, "edge": 0.50},
-		"dark": {"body": Color(0.16, 0.17, 0.19), "deep": Color(0.05, 0.05, 0.06), "rough": 0.12, "refl": 0.8, "trans": 0.3, "glow": Color(0.6, 0.65, 0.75), "grain": 0.0, "metal": 0.0, "edge": 0.0},
-		"accent": SILVER,
-	},
-	"baroque": {
-		"light": {"body": Color(0.86, 0.66, 0.34), "deep": Color(0.50, 0.32, 0.12), "rough": 0.22, "refl": 0.9, "trans": 0.0, "glow": Color(1.0, 0.8, 0.45), "grain": 0.0, "metal": 0.8, "edge": 0.2},
-		"dark": {"body": Color(0.48, 0.50, 0.54), "deep": Color(0.20, 0.21, 0.24), "rough": 0.22, "refl": 0.9, "trans": 0.0, "glow": Color(0.8, 0.85, 0.95), "grain": 0.0, "metal": 0.8, "edge": 0.2},
-		"accent": GOLD,
-	},
-	"glass": {
-		"light": {"body": Color(0.74, 0.84, 0.90), "deep": Color(0.36, 0.50, 0.60), "rough": 0.06, "refl": 0.8, "trans": 0.9, "glow": Color(0.85, 0.95, 1.0), "grain": 0.0, "metal": 0.0, "edge": 0.0},
-		"dark": {"body": Color(0.12, 0.06, 0.12), "deep": Color(0.03, 0.01, 0.04), "rough": 0.06, "refl": 1.0, "trans": 0.8, "glow": Color(0.7, 0.45, 0.75), "grain": 0.0, "metal": 0.0, "edge": 0.0},
-		"accent": SILVER,
 	},
 }
 
@@ -142,13 +129,9 @@ static func wood_texture(name: String) -> Texture2D:
 	return _wood[name]
 
 
-static func board_material(light: Color, dark: Color, figure := 0.35, grain := 0.0, roughness := 0.12, mirror := 0.42, wood := false) -> ShaderMaterial:
+static func board_material(light: Color, dark: Color, figure := 0.35, grain := 0.0, roughness := 0.12, mirror := 0.42) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = BOARD_SHADER
-	if wood:
-		material.set_shader_parameter("use_wood", true)
-		material.set_shader_parameter("light_tex", wood_texture("maple"))
-		material.set_shader_parameter("dark_tex", wood_texture("walnut"))
 	material.set_shader_parameter("light_square", light)
 	material.set_shader_parameter("dark_square", dark)
 	material.set_shader_parameter("figure_amount", figure)
@@ -156,6 +139,16 @@ static func board_material(light: Color, dark: Color, figure := 0.35, grain := 0
 	material.set_shader_parameter("roughness_value", roughness)
 	material.set_shader_parameter("reflection_strength", mirror)
 	return material
+
+
+## Gives the board real veneers or stone: each square samples its own window
+## of the two textures, tinted by the two multipliers.
+static func set_board_textures(material: ShaderMaterial, light_name: String, dark_name: String, light_mul: Color, dark_mul: Color) -> void:
+	material.set_shader_parameter("use_wood", true)
+	material.set_shader_parameter("light_tex", wood_texture(light_name))
+	material.set_shader_parameter("dark_tex", wood_texture(dark_name))
+	material.set_shader_parameter("light_mul", Vector3(light_mul.r, light_mul.g, light_mul.b))
+	material.set_shader_parameter("dark_mul", Vector3(dark_mul.r, dark_mul.g, dark_mul.b))
 
 
 static func frame_material(base: Color, grain: Color, grain_amount: float, textured := false) -> ShaderMaterial:

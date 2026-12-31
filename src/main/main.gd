@@ -51,237 +51,66 @@ const PIECE_KINDS := {"p": "pawn", "r": "rook", "n": "knight", "b": "bishop", "q
 ## shading left on it. Every light square below is under that, and every piece
 ## albedo is a shade off white, for the same reason.
 ## ---------------------------------------------------------------------------
-const BOARD_THEME_ORDER := ["tournament", "walnut", "classic", "royal_wood", "jade", "royal_blue"]
-const PIECE_THEME_ORDER := ["boxwood", "wood", "classic", "royal_wood", "glass", "marble", "baroque"]
-## What a fresh install wears. The hand-sculpted set is the one that reads best
-## on a phone: a carved pawn is legible at the size a phone actually shows it,
-## where a turned one is a silhouette.
+const BOARD_THEME_ORDER := ["tournament", "malachite", "lapis"]
+const PIECE_THEME_ORDER := ["boxwood", "pearl", "lapis"]
+## What a fresh install wears.
 const DEFAULT_PIECE_THEME := "boxwood"
 const DEFAULT_BOARD_THEME := "tournament"
 
+## Three looks, each a board and a set made for each other (they can still be
+## mixed). Every surface is a real material: scanned walnut and maple veneers,
+## or polished stone. "light_tex"/"dark_tex" name textures in assets/wood and
+## "light_mul"/"dark_mul" tint them; all values stay below the tonemapper's
+## clip point so the stone keeps its figure.
 const BOARD_THEMES := {
-	# The tournament board: figured walnut and pale maple veneers, a brass inlay
-	# and a dark walnut frame on a leather desk.
+	# Club tournament: figured walnut and maple, brass inlay, leather desk.
 	"tournament": {
 		"label": "WALNUT & MAPLE",
-		"light_square": Color(0.70, 0.58, 0.42),
-		"dark_square": Color(0.30, 0.17, 0.09),
-		"apron": Color(0.25, 0.13, 0.07),
 		"trim": Color(0.66, 0.50, 0.22),
 		"label_color": Color(0.86, 0.72, 0.44),
 		"swatch_light": Color(0.88, 0.76, 0.56),
 		"swatch_dark": Color(0.36, 0.20, 0.10),
 	},
-	"walnut": {
-		"label": "ASH & WENGE",
-		"light_square": Color(0.76, 0.66, 0.51),
-		"dark_square": Color(0.20, 0.18, 0.17),
-		"apron": Color(0.62, 0.50, 0.36),
-		"trim": Color(0.62, 0.48, 0.20),
-		"label_color": Color(0.30, 0.22, 0.14),
-		"swatch_light": Color(0.80, 0.70, 0.55),
-		"swatch_dark": Color(0.20, 0.18, 0.17),
+	# Malachite and mother-of-pearl under a weathered oak frame with silver.
+	"malachite": {
+		"label": "MALACHITE & PEARL",
+		"trim": Color(0.62, 0.64, 0.66),
+		"label_color": Color(0.82, 0.84, 0.84),
+		"swatch_light": Color(0.90, 0.89, 0.86),
+		"swatch_dark": Color(0.06, 0.36, 0.22),
 	},
-	"classic": {
-		"model_set": "staunton",
-		"label": "MARBLE & SLATE",
-		"light_square": Color(0.745, 0.725, 0.685),
-		"dark_square": Color(0.22, 0.25, 0.30),
-		"square_roughness": 0.26,
-		"apron": Color(0.25, 0.27, 0.32),
-		"apron_roughness": 0.25,
-		"apron_metallic": 0.15,
-		"trim": Color(0.42, 0.41, 0.39),
-		"trim_roughness": 0.42,
-		"table": Color(0.27, 0.23, 0.31),
-		"apron_map": "marble",
-		"label_color": Color(0.85, 0.84, 0.81),
-		"swatch_light": Color(0.93, 0.91, 0.86),
-		"swatch_dark": Color(0.22, 0.25, 0.30),
-	},
-	"royal_wood": {
-		"model_set": "staunton",
-		"label": "MAPLE & MAHOGANY",
-		"light_square": Color(0.69, 0.575, 0.405),
-		"dark_square": Color(0.34, 0.16, 0.09),
-		"square_roughness": 0.30,
-		"apron": Color(0.42, 0.22, 0.12),
-		"apron_roughness": 0.28,
-		"apron_metallic": 0.05,
-		"trim": Color(0.58, 0.44, 0.15),
-		"trim_roughness": 0.40,
-		"table": Color(0.24, 0.13, 0.08),
-		"apron_map": "rosewood",
-		"label_color": Color(0.91, 0.77, 0.42),
-		"swatch_light": Color(0.76, 0.63, 0.45),
-		"swatch_dark": Color(0.34, 0.16, 0.09),
-	},
-	# Jade: pale celadon against deep nephrite, with a dark bronze frame and a
-	# brass inlay. The green pair is the one combination that stays readable for
-	# every kind of colour vision, because the two squares differ in lightness by
-	# about a factor of three as well as in hue.
-	"jade": {
-		"label": "JADE & BRONZE",
-		# Celadon is a desaturated green, not mint. The first render ran the light
-		# square at 0.60 / 0.72 / 0.61 and the key light pushed it to a bright
-		# mint that read as a different material from the rest of the set.
-		"light_square": Color(0.525, 0.645, 0.545),
-		"dark_square": Color(0.115, 0.255, 0.195),
-		"square_roughness": 0.22,
-		# 0.24 at metallic 0.35 still rendered as a black edge: a metalness that
-		# high leaves almost no diffuse for the fill and ambient to reach, so the
-		# frame is lifted and the metalness halved. It reads as patinated bronze
-		# now, which is what the name of the theme promises.
-		"apron": Color(0.30, 0.375, 0.325),
-		"apron_roughness": 0.34,
-		"apron_metallic": 0.18,
-		"trim": Color(0.52, 0.44, 0.24),
-		"trim_roughness": 0.38,
-		"table": Color(0.10, 0.16, 0.15),
-		"apron_map": "marble",
-		"label_color": Color(0.80, 0.85, 0.66),
-		"swatch_light": Color(0.60, 0.71, 0.61),
-		"swatch_dark": Color(0.10, 0.24, 0.18),
-	},
-	# Royal blue: the tournament pairing. Ivory on a saturated blue, gold inlay,
-	# near-black frame.
-	"royal_blue": {
-		"label": "IVORY & ROYAL BLUE",
-		"light_square": Color(0.738, 0.712, 0.655),
-		"dark_square": Color(0.13, 0.22, 0.42),
-		"square_roughness": 0.24,
-		# 0.11 rendered as an unlit black edge - the same failure the classic frame
-		# had at 0.14 - so the frame is dark navy rather than near-black.
-		"apron": Color(0.225, 0.255, 0.345),
-		"apron_roughness": 0.26,
-		"apron_metallic": 0.20,
-		"trim": Color(0.55, 0.45, 0.20),
-		"trim_roughness": 0.38,
-		"table": Color(0.09, 0.10, 0.15),
-		"apron_map": "marble",
-		"label_color": Color(0.88, 0.80, 0.52),
-		"swatch_light": Color(0.90, 0.87, 0.80),
-		"swatch_dark": Color(0.13, 0.22, 0.42),
+	# Lapis lazuli and travertine in walnut with a gold rule.
+	"lapis": {
+		"label": "LAPIS & TRAVERTINE",
+		"trim": Color(0.70, 0.54, 0.22),
+		"label_color": Color(0.90, 0.76, 0.46),
+		"swatch_light": Color(0.90, 0.85, 0.74),
+		"swatch_dark": Color(0.13, 0.22, 0.58),
 	},
 }
 
-## How each board theme is rendered by the polished board shader and the frame.
 const BOARD_LOOKS := {
-	"tournament": {"light": Color(0.60, 0.50, 0.36), "dark": Color(0.25, 0.15, 0.085), "felt": Color(0.03, 0.075, 0.05), "figure": 0.0, "grain": 0.0, "rough": 0.30, "mirror": 0.0, "wood": true,
-		"frame": Color(0.19, 0.10, 0.055), "frame_grain": Color(0.12, 0.06, 0.03), "frame_grain_amount": 0.0, "frame_tex": true, "table": Color(0.30, 0.22, 0.17), "table_tex": "leather", "background": Color(0.085, 0.085, 0.095)},
-	"walnut": {"light": Color(0.68, 0.58, 0.45), "dark": Color(0.19, 0.165, 0.15), "figure": 0.0, "grain": 0.8, "rough": 0.5, "mirror": 0.0,
-		"frame": Color(0.56, 0.44, 0.31), "frame_grain": Color(0.38, 0.27, 0.17), "frame_grain_amount": 0.9, "table": Color(0.16, 0.14, 0.13), "background": Color(0.52, 0.46, 0.39)},
-	"classic": {"light": Color(0.56, 0.54, 0.50), "dark": Color(0.14, 0.16, 0.20), "figure": 0.35, "grain": 0.0, "rough": 0.14, "mirror": 0.42,
-		"frame": Color(0.10, 0.10, 0.12), "frame_grain": Color(0.04, 0.04, 0.05), "frame_grain_amount": 0.25, "table": Color(0.03, 0.035, 0.045), "background": Color(0.16, 0.17, 0.20)},
-	"royal_wood": {"light": Color(0.70, 0.55, 0.37), "dark": Color(0.30, 0.14, 0.07), "figure": 0.0, "grain": 0.9, "rough": 0.24, "mirror": 0.25,
-		"frame": Color(0.28, 0.12, 0.06), "frame_grain": Color(0.13, 0.05, 0.02), "frame_grain_amount": 1.0, "table": Color(0.10, 0.07, 0.05), "background": Color(0.20, 0.14, 0.11)},
-	"jade": {"light": Color(0.50, 0.55, 0.48), "dark": Color(0.11, 0.21, 0.17), "figure": 0.40, "grain": 0.0, "rough": 0.16, "mirror": 0.35,
-		"frame": Color(0.06, 0.12, 0.10), "frame_grain": Color(0.02, 0.06, 0.05), "frame_grain_amount": 0.3, "table": Color(0.04, 0.06, 0.06), "background": Color(0.13, 0.17, 0.16)},
-	"royal_blue": {"light": Color(0.58, 0.56, 0.52), "dark": Color(0.15, 0.18, 0.26), "figure": 0.35, "grain": 0.0, "rough": 0.16, "mirror": 0.38,
-		"frame": Color(0.07, 0.09, 0.16), "frame_grain": Color(0.03, 0.04, 0.08), "frame_grain_amount": 0.25, "table": Color(0.04, 0.05, 0.08), "background": Color(0.14, 0.15, 0.20)},
+	"tournament": {"light": Color(0.60, 0.50, 0.36), "dark": Color(0.25, 0.15, 0.085), "felt": Color(0.03, 0.075, 0.05),
+		"light_tex": "maple", "dark_tex": "walnut", "light_mul": Color(0.86, 0.86, 0.86), "dark_mul": Color(0.83, 0.88, 0.94),
+		"figure": 0.0, "grain": 0.0, "rough": 0.30, "mirror": 0.0,
+		"frame": Color(0.19, 0.10, 0.055), "frame_grain": Color(0.12, 0.06, 0.03), "frame_grain_amount": 0.0, "frame_tex": true,
+		"table": Color(0.30, 0.22, 0.17), "table_tex": "leather", "table_tint": Color(0.42, 0.38, 0.36), "background": Color(0.085, 0.085, 0.095)},
+	"malachite": {"light": Color(0.72, 0.71, 0.68), "dark": Color(0.05, 0.30, 0.18), "felt": Color(0.03, 0.08, 0.055),
+		"light_tex": "pearl", "dark_tex": "malachite", "light_mul": Color(0.74, 0.74, 0.73), "dark_mul": Color(0.80, 0.82, 0.80),
+		"figure": 0.0, "grain": 0.0, "rough": 0.16, "mirror": 0.0,
+		"frame": Color(0.17, 0.15, 0.13), "frame_grain": Color(0.10, 0.09, 0.08), "frame_grain_amount": 0.0, "frame_tex": true,
+		"table": Color(0.30, 0.22, 0.17), "table_tex": "walnut", "table_tint": Color(0.30, 0.27, 0.25), "background": Color(0.08, 0.085, 0.08)},
+	"lapis": {"light": Color(0.70, 0.66, 0.57), "dark": Color(0.10, 0.17, 0.46), "felt": Color(0.035, 0.05, 0.11),
+		"light_tex": "travertine", "dark_tex": "lapis", "light_mul": Color(0.74, 0.72, 0.69), "dark_mul": Color(0.82, 0.82, 0.86),
+		"figure": 0.0, "grain": 0.0, "rough": 0.20, "mirror": 0.0,
+		"frame": Color(0.22, 0.12, 0.065), "frame_grain": Color(0.12, 0.06, 0.03), "frame_grain_amount": 0.0, "frame_tex": true,
+		"table": Color(0.30, 0.22, 0.17), "table_tex": "frame", "table_tint": Color(0.36, 0.32, 0.30), "background": Color(0.08, 0.08, 0.09)},
 }
 
 const PIECE_THEMES := {
-	"boxwood": {
-		"label": "BOXWOOD & EBONY",
-		"light": Color(0.86, 0.67, 0.40),
-		"dark": Color(0.105, 0.09, 0.08),
-		"accent": Color(0.86, 0.67, 0.40),
-		"swatch_light": Color(0.90, 0.72, 0.46),
-		"swatch_dark": Color(0.12, 0.10, 0.09),
-	},
-	"wood": {
-		"label": "ASH & EBONY",
-		"light": Color(0.84, 0.74, 0.60),
-		"dark": Color(0.27, 0.235, 0.21),
-		"accent": Color(0.92, 0.70, 0.30),
-		"swatch_light": Color(0.86, 0.77, 0.63),
-		"swatch_dark": Color(0.30, 0.26, 0.23),
-	},
-	# The hand-sculpted set, painted the way a carved boxwood set is: warm ivory
-	# against dark walnut, with antique gold in the two rules at the base. Both
-	# albedos are held above the values where a phone turns a dark piece into a
-	# flat hole - see the note on the classic set below.
-	"glass": {
-		"label": "CRYSTAL & AMETHYST",
-		"light": Color(0.80, 0.88, 0.92),
-		"dark": Color(0.10, 0.06, 0.10),
-		"accent": Color(0.82, 0.84, 0.88),
-		"swatch_light": Color(0.82, 0.90, 0.95),
-		"swatch_dark": Color(0.22, 0.12, 0.24),
-	},
-	"classic": {
-		"label": "ALABASTER & OBSIDIAN",
-		"light": Color(0.82, 0.78, 0.70),
-		# The black set used to be 0.20 / 0.21 / 0.24 at roughness 0.22, which on a
-		# phone is below the point where a dark albedo can show any shading at
-		# all: the pieces read as holes cut out of the board with a white
-		# highlight stuck on top of the crown. 0.285 at 0.30 is still unmistakably
-		# "the black pieces" - the board's dark squares are 0.22 - but the form,
-		# the fluting and the gold inlays are all visible now.
-		"dark": Color(0.285, 0.30, 0.335),
-		"accent": Color(0.62, 0.61, 0.57),
-		"light_roughness": 0.24,
-		"dark_roughness": 0.30,
-		"accent_roughness": 0.50,
-		"accent_metallic": 0.26,
-		"trim_variant": "classic",
-		"swatch_light": Color(0.87, 0.83, 0.75),
-		"swatch_dark": Color(0.285, 0.30, 0.335),
-	},
-	"royal_wood": {
-		"label": "BOXWOOD & ROSEWOOD",
-		"light": Color(0.86, 0.76, 0.60),
-		"dark": Color(0.355, 0.225, 0.155),
-		"accent": Color(0.72, 0.56, 0.20),
-		"light_roughness": 0.24,
-		"dark_roughness": 0.30,
-		"accent_roughness": 0.48,
-		"accent_metallic": 0.26,
-		"trim_variant": "royal_wood",
-		"swatch_light": Color(0.91, 0.81, 0.64),
-		"swatch_dark": Color(0.355, 0.225, 0.155),
-	},
-	# Marble: the same six bodies, polished harder and colder. The pale set is
-	# Carrara - a hair cooler and greyer than alabaster - and the dark set is
-	# nero, which is a touch bluer than obsidian. Polished stone takes a tighter
-	# specular lobe than satin wood, which is the whole difference in the finish.
-	"marble": {
-		"model_set": "staunton",
-		"label": "CARRARA & NERO",
-		# Carrara is greyer and rougher than alabaster, and the first render made
-		# the point the hard way: at 0.80 with a 0.12 roughness the marble bodies
-		# came back as flat white plaster with the carving polished out of them.
-		# Polished stone is a tighter lobe, not a brighter albedo, so the sheen
-		# is carried by the roughness and the albedo stays under the clip point.
-		"light": Color(0.76, 0.765, 0.77),
-		"dark": Color(0.245, 0.26, 0.295),
-		"accent": Color(0.66, 0.68, 0.70),
-		"light_roughness": 0.18,
-		"dark_roughness": 0.26,
-		"accent_roughness": 0.44,
-		"accent_metallic": 0.30,
-		"trim_variant": "marble",
-		"swatch_light": Color(0.86, 0.86, 0.85),
-		"swatch_dark": Color(0.245, 0.26, 0.295),
-	},
-	# Baroque: jet against antique bronze, with the heaviest gold of the four -
-	# an extra pair of inlay rings on the stem and a wider collar. It is the one
-	# theme that deliberately adds silhouette, not just colour.
-	"baroque": {
-		"model_set": "staunton",
-		"label": "BRONZE & JET",
-		"light": Color(0.62, 0.50, 0.34),
-		"dark": Color(0.195, 0.20, 0.225),
-		"accent": Color(0.83, 0.64, 0.22),
-		"light_roughness": 0.30,
-		"dark_roughness": 0.28,
-		"accent_roughness": 0.44,
-		"accent_metallic": 0.30,
-		"trim_variant": "baroque",
-		"swatch_light": Color(0.71, 0.58, 0.40),
-		"swatch_dark": Color(0.195, 0.20, 0.225),
-	},
+	"boxwood": {"label": "BOXWOOD & EBONY", "swatch_light": Color(0.90, 0.72, 0.46), "swatch_dark": Color(0.12, 0.10, 0.09)},
+	"pearl": {"label": "PEARL & MALACHITE", "swatch_light": Color(0.92, 0.90, 0.85), "swatch_dark": Color(0.06, 0.38, 0.23)},
+	"lapis": {"label": "TRAVERTINE & LAPIS", "swatch_light": Color(0.90, 0.85, 0.74), "swatch_dark": Color(0.13, 0.22, 0.58)},
 }
 
 @onready var board: Node3D = $Board
@@ -519,7 +348,9 @@ func _create_board() -> void:
 	var look: Dictionary = BOARD_LOOKS.get(board_theme, BOARD_LOOKS[DEFAULT_BOARD_THEME])
 	# The playing surface: one slab, its top face exactly at BOARD_TOP, which is
 	# the plane _screen_to_square() picks against.
-	_board_material = TitanSet.board_material(look.light, look.dark, look.figure, look.grain, look.rough, look.mirror, look.get("wood", false))
+	_board_material = TitanSet.board_material(look.light, look.dark, look.figure, look.grain, look.rough, look.mirror)
+	if look.has("light_tex"):
+		TitanSet.set_board_textures(_board_material, look.light_tex, look.dark_tex, look.light_mul, look.dark_mul)
 	var slab := MeshInstance3D.new()
 	slab.name = "Squares"
 	var slab_mesh := BoxMesh.new()
@@ -573,7 +404,7 @@ func _create_board() -> void:
 	table_material.metallic_specular = 0.0
 	if look.has("table_tex"):
 		table_material.albedo_texture = TitanSet.wood_texture(look.table_tex)
-		table_material.albedo_color = Color(0.42, 0.38, 0.36)
+		table_material.albedo_color = look.get("table_tint", Color(0.42, 0.38, 0.36))
 		table_material.uv1_scale = Vector3(14, 14, 1)
 		table_material.roughness = 0.62
 		table_material.metallic_specular = 0.3
