@@ -33,7 +33,7 @@ const SQUARE_SIZE := 1.0
 ## the same value in application/config/version, and export_presets.cfg carries
 ## the matching version/name, so the UI, the About window and the store build
 ## can never drift apart again.
-const APP_VERSION_FALLBACK := "0.17.0-beta.5"
+const APP_VERSION_FALLBACK := "0.17.0-beta.6"
 const APP_BUILD := "22.72"
 const PIECE_KINDS := {"p": "pawn", "r": "rook", "n": "knight", "b": "bishop", "q": "queen", "k": "king"}
 
@@ -1807,7 +1807,15 @@ func _apply_graphics_quality() -> void:
 	# The board mirror is a second, half resolution pass of the pieces only.
 	if is_instance_valid(_reflection):
 		_reflection.set_enabled(quality == "high")
-	get_viewport().msaa_3d = Viewport.MSAA_4X if quality == "high" and not OS.has_feature("mobile") else Viewport.MSAA_2X
+	# On Android the Compatibility renderer leaks driver memory every frame when
+	# 3D MSAA is combined with a render scale below 1.0 or Environment
+	# adjustments (godotengine/godot#126228, fixed in 4.8), which killed the app
+	# a few minutes into a game. Phones get FXAA instead of MSAA until then.
+	var on_phone := OS.has_feature("mobile")
+	if on_phone:
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+	else:
+		get_viewport().msaa_3d = Viewport.MSAA_4X if quality == "high" else Viewport.MSAA_2X
 	# The 3D render scale is the cheapest lever this renderer has, and it is the
 	# one that actually matters on a weak phone: this is a forward+compatibility
 	# renderer with four directional lights, a shadowed key light and a
@@ -1818,16 +1826,17 @@ func _apply_graphics_quality() -> void:
 	# resolution - stays crisp. That is a much better trade than turning the
 	# shadows off, which makes the pieces float.
 	var render_scale := 1.0
+	var edge_aa := Viewport.SCREEN_SPACE_AA_FXAA if on_phone else Viewport.SCREEN_SPACE_AA_DISABLED
 	match quality:
 		"high":
 			# MSAA already smooths the edges; FXAA on top only softens textures.
-			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			get_viewport().screen_space_aa = edge_aa
 			render_scale = 1.0
 		"medium":
-			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			get_viewport().screen_space_aa = edge_aa
 			render_scale = 0.85
 		_:
-			get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			get_viewport().screen_space_aa = edge_aa
 			render_scale = 0.70
 	get_viewport().scaling_3d_scale = render_scale
 	# The key light's shadow reach costs more the further it has to cover, and
