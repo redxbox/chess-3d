@@ -14,7 +14,7 @@ jobs:
     name: Build signed release AAB
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.4.1
+      image: barichello/godot-ci:4.8
     env:
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -33,14 +33,18 @@ jobs:
       - name: Configure Godot and Android SDK
         shell: bash
         run: |
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
           mkdir -p "$TEMPLATE_DIR" "$HOME/.config" build/android android/build
-          cp -a /root/.local/share/godot/export_templates/4.4.1.stable/. "$TEMPLATE_DIR/"
+          cp -a /root/.local/share/godot/export_templates/4.8.stable/. "$TEMPLATE_DIR/"
           cp -a /root/.config/godot "$HOME/.config/godot"
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          # Godot 4.8 builds against compileSdk 36 / build-tools 36.1.0. The image's
+          # own sdkmanager is from 2021, so prefer the newer one it installs.
+          SDKMANAGER=/usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager
+          [ -x "$SDKMANAGER" ] || SDKMANAGER=sdkmanager
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.1.0" "platform-tools"
           unzip -q "$TEMPLATE_DIR/android_source.zip" -d android/build
-          printf '4.4.1.stable\n' > android/.build_version
+          printf '4.8.stable\n' > android/.build_version
           touch android/build/.gdignore
       - name: Install private signing configuration
         shell: bash
@@ -71,7 +75,7 @@ jobs:
           mv "$RUNNER_TEMP/export_presets.cfg" export_presets.cfg
       - name: Import and validate project
         run: |
-          godot --headless --editor --path . --quit-after 10
+          godot --headless --path . --import
           godot --headless --path . --script res://tests/test_chess.gd
       - name: Export signed AAB
         shell: bash

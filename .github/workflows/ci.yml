@@ -19,12 +19,12 @@ jobs:
     name: Validate Godot project
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.4.1
+      image: barichello/godot-ci:4.8
     steps:
       - name: Checkout
         uses: actions/checkout@v5
       - name: Import resources
-        run: godot --headless --editor --quit-after 10
+        run: godot --headless --path . --import
       - name: Run chess rules tests
         shell: bash
         run: |
@@ -52,7 +52,7 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.4.1
+      image: barichello/godot-ci:4.8
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -62,7 +62,7 @@ jobs:
           apt-get install -y --no-install-recommends xvfb
           rm -rf /var/lib/apt/lists/*
       - name: Import resources
-        run: godot --headless --editor --path . --quit-after 20
+        run: godot --headless --path . --import
       - name: Render real Godot screenshot
         run: |
           mkdir -p build/preview
@@ -163,28 +163,32 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.4.1
+      image: barichello/godot-ci:4.8
     steps:
       - name: Checkout
         uses: actions/checkout@v5
       - name: Configure Godot Android export
         run: |
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
           mkdir -p "$TEMPLATE_DIR" "$HOME/.config" build/android
-          cp -a /root/.local/share/godot/export_templates/4.4.1.stable/. "$TEMPLATE_DIR/"
+          cp -a /root/.local/share/godot/export_templates/4.8.stable/. "$TEMPLATE_DIR/"
           cp -a /root/.config/godot "$HOME/.config/godot"
           test -f "$TEMPLATE_DIR/android_debug.apk"
           test -f /root/debug.keystore
       - name: Install required Android SDK packages
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          # Godot 4.8 builds against compileSdk 36 / build-tools 36.1.0. The image's
+          # own sdkmanager is from 2021, so prefer the newer one it installs.
+          SDKMANAGER=/usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager
+          [ -x "$SDKMANAGER" ] || SDKMANAGER=sdkmanager
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.1.0" "platform-tools"
       - name: Import project resources and install Android template
         run: |
-          godot --headless --editor --path . --quit-after 10
+          godot --headless --path . --import
           mkdir -p android/build
-          unzip -q "$HOME/.local/share/godot/export_templates/4.4.1.stable/android_source.zip" -d android/build
-          printf '4.4.1.stable\n' > android/.build_version
+          unzip -q "$HOME/.local/share/godot/export_templates/4.8.stable/android_source.zip" -d android/build
+          printf '4.8.stable\n' > android/.build_version
           touch android/build/.gdignore
           test -f android/build/build.gradle
       - name: Read app version

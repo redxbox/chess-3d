@@ -4,14 +4,14 @@
 
 ## فناوری‌ها
 
-- **Godot 4.4.1** و GDScript
+- **Godot 4.8** و GDScript
 - رندر موبایل `gl_compatibility` برای پوشش گسترده دستگاه‌ها
 - حداقل Android 7.0 (API 24)
 - معماری هدف: ARM64
 
 ## اجرای پروژه
 
-1. [Godot 4.4.1](https://godotengine.org/download/archive/4.4.1-stable/) را نصب کنید.
+1. [Godot 4.8](https://godotengine.org/download/archive/4.8-stable/) را نصب کنید.
 2. این پوشه را از Project Manager باز کنید.
 3. کلید F6/F5 را بزنید.
 
@@ -27,7 +27,7 @@ godot --headless --path . --script res://tests/test_chess.gd
 
 پیش‌نیازها:
 
-- Godot 4.4.1 به‌همراه Export Templates
+- Godot 4.8 به‌همراه Export Templates
 - Android Studio یا Android SDK
 - OpenJDK 17
 
