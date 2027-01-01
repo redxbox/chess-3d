@@ -12,7 +12,9 @@ adb install -r -g "$APK" || exit 1
 adb logcat -c
 # A flag file in the app's own storage switches playtest mode on.
 adb shell "run-as $PKG sh -c 'mkdir -p files && touch files/playtest.flag'"
-adb shell am start -n "$PKG/com.godot.game.GodotApp" --esa command_line_params --playtest
+# Godot 4.8 no longer exports GodotApp itself; the launcher is the exported
+# GodotAppLauncher alias (android/build/dataLib/src/main/AndroidManifest.xml).
+adb shell am start -n "$PKG/com.godot.game.GodotAppLauncher" --esa command_line_params --playtest
 result=""
 for i in $(seq 1 90); do
   sleep 4

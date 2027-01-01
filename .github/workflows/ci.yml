@@ -59,7 +59,11 @@ jobs:
       - name: Install virtual display
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends xvfb
+          # The 4.8 image is a minimal Ubuntu 24.04: Godot's X11 display server
+          # and the Compatibility (OpenGL) renderer need these libraries under Xvfb.
+          apt-get install -y --no-install-recommends xvfb xauth \
+            libxcursor1 libxinerama1 libxrandr2 libxi6 libxext6 libxrender1 \
+            libxkbcommon0 libfontconfig1 libgl1 libegl1 libgl1-mesa-dri
           rm -rf /var/lib/apt/lists/*
       - name: Import resources
         run: godot --headless --path . --import
