@@ -24,7 +24,8 @@ const EN := {
 	"sound": "Sound effects", "music": "Music", "vibration": "Vibration",
 	"graphics": "Graphics", "graphics_hint": "Auto adapts to keep the game smooth",
 	"auto": "Auto", "low": "Low", "high": "High", "show_fps": "Show frame rate",
-	"clock": "Chess clock", "clock_hint": "10 minutes per side",
+	"time": "Time", "time_off": "Off", "time_off_hint": "No clock: take as long as you like",
+	"time_hint": "%d minutes per side", "time_hint_inc": "%d minutes per side, plus %d seconds per move",
 	"language": "Language", "accessibility": "Accessibility", "general": "General", "help": "Help",
 	"contrast": "High contrast board", "colorblind": "Colourblind palette", "motion": "Reduce motion",
 	"coordinates": "Board coordinates", "large_text": "Large text", "board_rotate": "Turn the board by dragging", "board_rotate_hint": "Off keeps the board still while you play",
@@ -60,7 +61,8 @@ const FA := {
 	"sound": "جلوه‌های صوتی", "music": "موسیقی", "vibration": "لرزش",
 	"graphics": "گرافیک", "graphics_hint": "حالت خودکار برای روان ماندن بازی تنظیم می‌شود",
 	"auto": "خودکار", "low": "کم", "high": "زیاد", "show_fps": "نمایش فریم‌ریت",
-	"clock": "ساعت شطرنج", "clock_hint": "۱۰ دقیقه برای هر طرف",
+	"time": "زمان", "time_off": "خاموش", "time_off_hint": "بدون ساعت؛ هر قدر می‌خواهید فکر کنید",
+	"time_hint": "%d دقیقه برای هر طرف", "time_hint_inc": "%d دقیقه برای هر طرف، به‌اضافهٔ %d ثانیه برای هر حرکت",
 	"language": "زبان", "accessibility": "دسترسی‌پذیری", "general": "عمومی", "help": "راهنما",
 	"contrast": "کنتراست بالای صفحه", "colorblind": "رنگ‌بندی مخصوص کوررنگی", "motion": "کاهش حرکت",
 	"coordinates": "مختصات صفحه", "large_text": "متن بزرگ", "board_rotate": "چرخاندن تخته با کشیدن", "board_rotate_hint": "خاموش باشد تخته هنگام بازی ثابت می‌ماند",
@@ -79,6 +81,17 @@ const FA := {
 static func t(key: String) -> String:
 	var table: Dictionary = FA if lang == "fa" else EN
 	return String(table.get(key, EN.get(key, key)))
+
+
+## Persian digits when the interface is in Persian (۳+۲), Latin otherwise.
+static func digits(text: String) -> String:
+	if lang != "fa":
+		return text
+	var out := ""
+	for ch in text:
+		var code := ch.unicode_at(0)
+		out += char(0x06F0 + code - 48) if code >= 48 and code <= 57 else ch
+	return out
 
 
 static func rtl() -> bool:

@@ -24,6 +24,15 @@ const AppUi = preload("res://src/ui/app_ui.gd")
 const Strings = preload("res://src/ui/strings.gd")
 const UiKit = preload("res://src/ui/ui_kit.gd")
 const PlanarReflection = preload("res://src/render/planar_reflection.gd")
+const ChessClock3D = preload("res://src/render/chess_clock_3d.gd")
+## Where the chess clock stands on the table, seen from White's side, turned
+## to face the player's camera: on wide phone screens beside the right capture
+## tray, level with the far half of the board; on narrower screens, where that
+## spot falls outside the picture, behind the board's far right corner.
+const CHESS_CLOCK_SIDE := [Vector3(7.45, -0.30, -1.5), -30.0]
+const CHESS_CLOCK_FAR := [Vector3(5.3, -0.30, -5.4), -20.0]
+## Screens at least this much wider than tall get the spot beside the tray.
+const CHESS_CLOCK_WIDE_ASPECT := 2.0
 const BOARD_SIZE := 8
 ## Where the camera rests: a low, close three-quarter view, looking at the
 ## centre of the board along its own axis (zoom slides along that axis).
@@ -178,9 +187,23 @@ var _archive_list: VBoxContainer
 var _ui_theme := Theme.new()
 var _archived_current_game := false
 var _has_resumable_game := false
+## Time controls offered on the New game screen: base minutes per side and
+## seconds added to the mover's clock after every move. "off" plays untimed.
+const TIME_CONTROLS := {"off": [0, 0], "3+2": [3, 2], "5+0": [5, 0], "10+0": [10, 0], "15+10": [15, 10]}
+## The time control of the game on the board, and the one the New game screen
+## remembers for the next game (first install: off).
+var time_control := "off"
+var time_choice := "off"
+var time_base := 0.0
+var time_increment := 0.0
+## True while the game on the board is timed; derived from time_control.
 var clock_enabled := false
 var white_time := 600.0
 var black_time := 600.0
+## Both clocks as they stood before each move of this game, so Undo can put
+## the time back along with the move.
+var _clock_history: Array = []
+var _chess_clock: Node3D
 var _autosave_accumulator := 0.0
 const AUTOSAVE_PATH := "user://autosave.json"
 const PIECE_THEME_PATH := "user://piece_theme.txt"
@@ -235,6 +258,10 @@ func _ready() -> void:
 	board.add_child(pieces_root)
 	captured_root.name = "CapturedPieces"
 	board.add_child(captured_root)
+	_chess_clock = ChessClock3D.new()
+	_chess_clock.name = "ChessClock"
+	_chess_clock.visible = false
+	board.add_child(_chess_clock)
 	_has_resumable_game = _load_autosave()
 	if not _has_resumable_game:
 		game.reset()
@@ -980,6 +1007,7 @@ func _load_archived_game(entry: Dictionary) -> void:
 	var response := game.load_pgn(entry.pgn)
 	if not response.ok:
 		return
+	_apply_time_control(String(entry.get("time_control", "off")))
 	white_time = float(entry.get("white_time", 600.0))
 	black_time = float(entry.get("black_time", 600.0))
 	play_vs_ai = entry.get("mode", "ai") == "ai"
@@ -1022,7 +1050,7 @@ func _archive_completed_game() -> void:
 	if _archived_current_game or game.result == "":
 		return
 	archive.add_game(game.to_pgn({"White": "Player", "Black": "Offline AI"}), game.result, {
-		"white_time": white_time, "black_time": black_time,
+		"white_time": white_time, "black_time": black_time, "time_control": time_control,
 		"mode": "ai" if play_vs_ai else "local", "difficulty": ai_difficulty,
 		"human_color": human_color
 	})
@@ -1164,8 +1192,10 @@ func _on_promotion_popup_hidden(popup: PopupPanel) -> void:
 
 func _play_move(move: Dictionary) -> void:
 	Diagnostics.note("you %s  %s" % [_move_label(move), game.to_fen()])
+	var mover := game.turn
 	if not game.play(move):
 		return
+	_press_clock(mover)
 	_needs_full_piece_rebuild = move.has("promotion")
 	last_move = move.duplicate(true)
 	_haptic(35 if move.captured != "" else 22)
@@ -1317,10 +1347,12 @@ func _apply_ai_choice(chosen: Dictionary, request_generation: int) -> void:
 	Diagnostics.note("ai %s gen %d/%d" % [_move_label(chosen), request_generation, ai_generation])
 	if request_generation != ai_generation or not ai_thinking:
 		return
+	var mover := game.turn
 	if chosen.is_empty() or not game.play(chosen):
 		ai_thinking = false
 		_update_status()
 		return
+	_press_clock(mover)
 	_needs_full_piece_rebuild = chosen.has("promotion")
 	last_move = chosen.duplicate(true)
 	_landing_sound = "castle" if chosen.has("castle") else ("capture" if chosen.captured != "" else "move")
@@ -1682,10 +1714,64 @@ func _update_player_cards() -> void:
 		white_to_move and ai_thinking, clock_enabled and white_time < 30.0)
 	app_ui.hud.black_card.set_state(black_name, false, _format_time(black_time), clock_enabled, maxi(-lead, 0), black_to_move,
 		black_to_move and ai_thinking, clock_enabled and black_time < 30.0)
+	_update_chess_clock()
 
 
 func _update_clock_label() -> void:
 	_update_player_cards()
+
+
+## Sets up both clocks for a fresh game from a time control id.
+func _apply_time_control(id: String) -> void:
+	if not TIME_CONTROLS.has(id):
+		id = "off"
+	time_control = id
+	var spec: Array = TIME_CONTROLS[id]
+	time_base = float(spec[0]) * 60.0
+	time_increment = float(spec[1])
+	clock_enabled = id != "off"
+	white_time = time_base if clock_enabled else 600.0
+	black_time = white_time
+	_clock_history.clear()
+
+
+## Called the moment a move is played: remembers both clocks for Undo, then
+## adds the increment to the side that just moved.
+func _press_clock(mover: int) -> void:
+	_clock_history.append([white_time, black_time])
+	if clock_enabled:
+		if mover == ChessRules.WHITE:
+			white_time += time_increment
+		else:
+			black_time += time_increment
+
+
+## Keeps the clock on the table in step with the game; it stands there only
+## while a timed game is on the board.
+func _update_chess_clock() -> void:
+	if not is_instance_valid(_chess_clock):
+		return
+	_chess_clock.visible = clock_enabled
+	if not clock_enabled:
+		return
+	# The clock stands to the right of the player at the bottom of the screen,
+	# facing them; that player's time is on its left display.
+	var bottom_black := play_vs_ai and human_color == ChessRules.BLACK
+	var yaw := PI if bottom_black else 0.0
+	var view := get_viewport().get_visible_rect().size
+	var wide := view.x >= view.y * CHESS_CLOCK_WIDE_ASPECT
+	var key := "%s/%s" % [bottom_black, wide]
+	if _chess_clock.get_meta("placed", "") != key:
+		_chess_clock.set_meta("placed", key)
+		var spot: Array = CHESS_CLOCK_SIDE if wide else CHESS_CLOCK_FAR
+		var base := Transform3D(Basis(Vector3.UP, deg_to_rad(spot[1])), spot[0])
+		_chess_clock.transform = Transform3D(Basis(Vector3.UP, yaw), Vector3.ZERO) * base
+		_chess_clock.set_white_index(1 if bottom_black else 0)
+	var turn := -1
+	if game.result == "":
+		turn = 0 if game.turn == ChessRules.WHITE else 1
+	_chess_clock.show_times(_format_time(white_time), _format_time(black_time), turn,
+		white_time < 30.0, black_time < 30.0)
 
 
 func _format_time(seconds: float) -> String:
@@ -1873,6 +1959,11 @@ func _save_autosave() -> void:
 		"white_time": white_time,
 		"black_time": black_time,
 		"clock_enabled": clock_enabled,
+		"time_control": time_control,
+		"time_base": time_base,
+		"increment": time_increment,
+		"time_choice": time_choice,
+		"clock_history": _clock_history,
 		"haptics_enabled": haptics_enabled,
 		"graphics_quality": graphics_quality,
 		"sound_enabled": sound_enabled,
@@ -1918,9 +2009,30 @@ func _load_autosave() -> bool:
 		game.reset()
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(AUTOSAVE_PATH))
 		return false
+	# Saves from before time controls only had a 10-minute clock switch.
+	var legacy_clock := bool(parsed.get("clock_enabled", false))
+	var saved_control := String(parsed.get("time_control", "10+0" if legacy_clock else "off"))
+	_apply_time_control(saved_control)
+	if not TIME_CONTROLS.has(saved_control) and legacy_clock:
+		# An unknown id from a newer build: keep the game timed with its own numbers.
+		time_control = "custom"
+		clock_enabled = true
+		time_base = maxf(0.0, float(parsed.get("time_base", 600.0)))
+		time_increment = maxf(0.0, float(parsed.get("increment", 0.0)))
+	time_choice = String(parsed.get("time_choice", time_control))
+	if not TIME_CONTROLS.has(time_choice):
+		time_choice = "off"
 	white_time = maxf(0.0, float(parsed.get("white_time", 600.0)))
 	black_time = maxf(0.0, float(parsed.get("black_time", 600.0)))
-	clock_enabled = bool(parsed.get("clock_enabled", false))
+	var history = parsed.get("clock_history", [])
+	_clock_history.clear()
+	if history is Array:
+		for entry in history:
+			if entry is Array and entry.size() == 2:
+				_clock_history.append([float(entry[0]), float(entry[1])])
+	# History that does not match the moves (older save) cannot be trusted.
+	if _clock_history.size() != game.move_notation.size():
+		_clock_history.clear()
 	haptics_enabled = bool(parsed.get("haptics_enabled", true))
 	graphics_quality = parsed.get("graphics_quality", "auto")
 	if graphics_quality not in ["auto", "low", "medium", "high"]:
@@ -1958,8 +2070,10 @@ func _undo() -> void:
 	_archived_current_game = false
 	if is_instance_valid(_game_over_dialog) and _game_over_dialog.visible:
 		_game_over_dialog.hide()
-	if game.undo() and play_vs_ai and game.turn != human_color:
-		game.undo()
+	if game.undo():
+		_restore_clock()
+		if play_vs_ai and game.turn != human_color and game.undo():
+			_restore_clock()
 	selected = Vector2i(-1, -1)
 	selected_moves.clear()
 	_draw_highlights()
@@ -1968,6 +2082,16 @@ func _undo() -> void:
 	_update_move_history()
 	_update_captured_pieces()
 	_save_autosave()
+
+
+## Puts both clocks back to where they stood before the move just taken back.
+func _restore_clock() -> void:
+	if _clock_history.is_empty():
+		return
+	var times: Array = _clock_history.pop_back()
+	if clock_enabled:
+		white_time = float(times[0])
+		black_time = float(times[1])
 
 
 func _new_game() -> void:
@@ -1979,8 +2103,7 @@ func _new_game() -> void:
 	_needs_full_piece_rebuild = false
 	last_move.clear()
 	camera_rig.rotation.y = 0.0
-	white_time = 600.0
-	black_time = 600.0
+	_apply_time_control(time_choice)
 	ai_generation += 1
 	ai_thinking = false
 	selected = Vector2i(-1, -1)
@@ -2249,6 +2372,7 @@ func get_setting(key: String) -> Variant:
 		"music": return music_enabled
 		"vibration": return haptics_enabled
 		"clock": return clock_enabled
+		"time_control": return time_choice
 		"graphics": return graphics_quality
 		"show_fps": return show_fps
 		"language": return language
@@ -2278,8 +2402,11 @@ func set_setting(key: String, value: Variant) -> void:
 			haptics_enabled = bool(value)
 			_haptic(25)
 		"clock":
-			clock_enabled = bool(value)
-			_update_player_cards()
+			# The clock now follows the time control picked for each game on
+			# the New game screen; this old switch has nothing left to change.
+			return
+		"time_control":
+			time_choice = String(value) if TIME_CONTROLS.has(String(value)) else "off"
 		"graphics":
 			graphics_quality = String(value)
 			_auto_quality_override = ""
@@ -2304,7 +2431,9 @@ func set_setting(key: String, value: Variant) -> void:
 	_save_autosave()
 
 
-func start_ai_game_with(level: String, color: int) -> void:
+func start_ai_game_with(level: String, color: int, control := "") -> void:
+	if control != "":
+		time_choice = control if TIME_CONTROLS.has(control) else "off"
 	ai_difficulty = level
 	human_color = color
 	_start_ai_game()

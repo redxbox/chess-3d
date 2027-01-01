@@ -52,9 +52,9 @@ func setup(main: Node) -> void:
 	menu.style_changed.connect(func(b: String, p: String) -> void: game.apply_styles(b, p))
 	picker.applied.connect(func(b: String, _p: String) -> void: game.apply_theme(b))
 	setup_screen.theme_picked.connect(func(id: String) -> void: game.apply_theme(id))
-	setup_screen.start_requested.connect(func(level: String, color: String) -> void:
+	setup_screen.start_requested.connect(func(level: String, color: String, control: String) -> void:
 		_setup_started = true
-		game.start_ai_game_with(level, 0 if color == "white" else 1)
+		game.start_ai_game_with(level, 0 if color == "white" else 1, control)
 	)
 	setup_screen.closed.connect(func() -> void:
 		if not _setup_started and _menu_before_setup:
@@ -252,7 +252,7 @@ func open_match_setup() -> void:
 	for id in game.BOARD_THEME_ORDER:
 		names[id] = picker._display_name(id)
 	setup_screen.open(game.ai_difficulty, "white" if game.human_color == 0 else "black",
-		game.BOARD_THEME_ORDER, game.board_theme, names)
+		game.BOARD_THEME_ORDER, game.board_theme, names, String(game.get_setting("time_control")))
 
 
 # ---------------------------------------------------------------------------
@@ -287,7 +287,6 @@ func open_settings() -> void:
 	_switch_row(sheet, "sound", "sound")
 	_switch_row(sheet, "music", "music")
 	_switch_row(sheet, "vibration", "vibration")
-	_switch_row(sheet, "clock", "clock", "clock_hint")
 	_switch_row(sheet, "board_rotate", "board_rotate", "board_rotate_hint")
 	sheet.content.add_child(UiSheet.section(Strings.t("graphics")))
 	var gfx := UiSegmented.new()

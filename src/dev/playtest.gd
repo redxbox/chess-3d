@@ -140,6 +140,7 @@ func _run() -> void:
 	await touch(center_of(setup._level_cards["easy"]))
 	await touch(center_of(setup._color_tokens["white"]))
 	check(setup.level == "easy" and setup.color == "white", "difficulty and side can be tapped")
+	check(setup.time_control == "off", "time control starts off")
 	await touch(center_of(setup.start_button))
 	await wait(0.6)
 	check(not ui.menu.visible and ui.hud.visible, "game starts and the HUD shows")

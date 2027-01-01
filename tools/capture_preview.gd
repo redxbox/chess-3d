@@ -53,7 +53,16 @@ func capture_when_ready() -> void:
 	if OS.get_environment("CHESS_PREVIEW_LANG") == "fa":
 		main.call("set_setting", "language", "fa")
 	var ui = main.get("app_ui")
+	# CHESS_PREVIEW_TIME picks a time control (3+2, 5+0, ...): the setup
+	# screen shows it selected, and the board view starts a timed game.
+	var time_control := OS.get_environment("CHESS_PREVIEW_TIME")
+	if time_control != "":
+		main.call("set_setting", "time_control", time_control)
 	if screen != "menu" and screen != "onboarding" and screen != "menusetup":
+		if time_control != "" and screen != "setup":
+			main.call("start_ai_game_with", "medium", 0, time_control)
+			main.set("white_time", 154.0)
+			main.set("black_time", 171.0)
 		main.call("continue_game")
 	var fen := OS.get_environment("CHESS_PREVIEW_FEN")
 	if fen == "empty":

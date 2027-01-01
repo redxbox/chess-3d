@@ -1,9 +1,10 @@
 extends Control
 ## New game against the computer, on one clean screen over the live board:
 ## difficulty as four cards, which side to play as three round tokens, and the
-## look as three theme thumbnails that restyle the board behind as you tap.
+## look as three theme thumbnails that restyle the board behind as you tap,
+## and the time control (off by default) as one pill of five choices.
 
-signal start_requested(level: String, color: String)
+signal start_requested(level: String, color: String, time_control: String)
 signal theme_picked(theme_id: String)
 signal closed
 
@@ -14,10 +15,16 @@ const ROUNDED = preload("res://src/ui/rounded_image.gdshader")
 
 const LEVELS := ["easy", "medium", "hard", "professional"]
 const COLORS := ["white", "random", "black"]
+## Minutes per side + seconds added per move; "off" plays without a clock.
+const TIME_CONTROLS := ["off", "3+2", "5+0", "10+0", "15+10"]
+const UiSegmented = preload("res://src/ui/ui_segmented.gd")
 
 var level := "medium"
 var color := "white"
 var theme_id := ""
+var time_control := "off"
+var _time_pill := UiSegmented.new()
+var _time_hint: Label
 var start_button: Button
 var _back := UiIconButton.make("back", "", 52.0)
 var _title: Label
@@ -54,7 +61,7 @@ void fragment() {
 	add_child(_back)
 	_title = UiKit.label("", 28, UiKit.INK, "Bold")
 	add_child(_title)
-	for key in ["difficulty", "play_as", "theme"]:
+	for key in ["difficulty", "play_as", "theme", "time"]:
 		var l := UiKit.label("", 13, UiKit.GOLD, "Bold")
 		add_child(l)
 		_sections[key] = l
@@ -117,13 +124,17 @@ void fragment() {
 		_color_tokens[id] = token
 	_theme_row.add_theme_constant_override("separation", 12)
 	add_child(_theme_row)
+	add_child(_time_pill)
+	_time_pill.selected.connect(_set_time)
+	_time_hint = UiKit.label("", 14, UiKit.INK_MUTED)
+	add_child(_time_hint)
 	start_button = UiKit.button("", true, 21)
 	start_button.custom_minimum_size = Vector2(250, 60)
 	start_button.pressed.connect(func() -> void:
 		var c := color
 		if c == "random":
 			c = "white" if randi() % 2 == 0 else "black"
-		start_requested.emit(level, c)
+		start_requested.emit(level, c, time_control)
 		close()
 	)
 	add_child(start_button)
@@ -136,11 +147,18 @@ func set_safe_area(margins: Rect2) -> void:
 	_layout()
 
 
-func open(level_now: String, color_now: String, themes: Array, theme_now: String, theme_names: Dictionary) -> void:
+func open(level_now: String, color_now: String, themes: Array, theme_now: String, theme_names: Dictionary, time_now := "off") -> void:
 	_title.text = Strings.t("match_setup")
 	_sections.difficulty.text = Strings.t("difficulty").to_upper()
 	_sections.play_as.text = Strings.t("play_as").to_upper()
 	_sections.theme.text = Strings.t("theme_title").to_upper()
+	_sections.time.text = Strings.t("time").to_upper()
+	var options := []
+	for id in TIME_CONTROLS:
+		# Persian digits need a little air around the plus (۵ + ۰ reads better than ۵+۰).
+		var label := String(id) if not Strings.rtl() else Strings.digits(String(id)).replace("+", " + ")
+		options.append([id, Strings.t("time_off") if id == "off" else label])
+	_time_pill.set_options(options, time_now)
 	start_button.text = Strings.t("start")
 	for id in LEVELS:
 		(_level_cards[id].get_node("Name") as Label).text = Strings.t(id)
@@ -150,6 +168,7 @@ func open(level_now: String, color_now: String, themes: Array, theme_now: String
 	_set_level(level_now)
 	_set_color(color_now)
 	_mark_theme(theme_now)
+	_set_time(time_now)
 	show()
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.18)
@@ -221,6 +240,19 @@ func _set_level(id: String) -> void:
 		card.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		(card.get_node("Name") as Label).add_theme_color_override("font_color", UiKit.INK if on else UiKit.INK_MUTED)
 	_level_hint.text = Strings.t(level + "_hint")
+
+
+func _set_time(id: String) -> void:
+	time_control = id if id in TIME_CONTROLS else "off"
+	_time_pill.set_value(time_control)
+	if time_control == "off":
+		_time_hint.text = Strings.t("time_off_hint")
+	else:
+		var parts := time_control.split("+")
+		var minutes := int(parts[0])
+		var inc := int(parts[1])
+		var text := Strings.t("time_hint_inc") % [minutes, inc] if inc > 0 else Strings.t("time_hint") % minutes
+		_time_hint.text = Strings.digits(text)
 
 
 func _set_color(id: String) -> void:
@@ -301,6 +333,15 @@ func _layout() -> void:
 		_theme_cards[id].custom_minimum_size = Vector2(thumb_w, thumb_w / 1.5)
 	_theme_row.position = Vector2(right_x, y + 24)
 	_theme_row.reset_size()
+	# Time sits under the themes, level with "Play as", as wide as the thumbnails.
+	var y3 := y2
+	var pill_w := clampf(_theme_row.get_combined_minimum_size().x, minf(right_w, 380.0), right_w)
+	_sections.time.position = Vector2(right_x, y3)
+	_time_pill.position = Vector2(right_x, y3 + 24)
+	_time_pill.reset_size()
+	_time_pill.size.x = pill_w
+	_time_hint.position = Vector2(right_x, y3 + 24 + _time_pill.size.y + 10)
+	_time_hint.size = Vector2(pill_w, 22)
 	start_button.reset_size()
 	start_button.size.x = maxf(start_button.size.x, minf(right_w, 300.0))
 	start_button.position = Vector2(r - start_button.size.x, size.y - start_button.size.y - 22.0 - _safe.size.y)
