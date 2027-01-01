@@ -15,6 +15,9 @@ uniform float grain_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float highlight : hint_range(0.0, 1.0) = 0.0;
 uniform float metal : hint_range(0.0, 1.0) = 0.0;
 uniform float edge_darken : hint_range(0.0, 1.0) = 0.0;
+// A soft light along the silhouette, so a dark piece stands out on a dark square.
+uniform float rim_amount : hint_range(0.0, 2.0) = 0.0;
+uniform vec3 rim_color : source_color = vec3(1.0, 0.92, 0.80);
 // Sculpted set: the scanned paint as a detail layer, its normal and AO maps.
 uniform bool use_maps = false;
 uniform sampler2D detail_map : source_color, filter_linear_mipmap;
@@ -135,5 +138,6 @@ void fragment() {
 	// Light that enters the body and leaves on the far side: a soft glow along the
 	// silhouette that keeps even the darkest set reading as a solid shape.
 	float wrap = pow(1.0 - ndv, 2.0) * translucency;
-	EMISSION = env * fresnel * mix(reflection_strength, 1.1, gild) + glow_color * wrap * 0.10 * (0.6 + 0.4 * n.y) + vec3(1.0, 0.8, 0.25) * highlight * 0.35;
+	EMISSION = env * fresnel * mix(reflection_strength, 1.1, gild) + glow_color * wrap * 0.10 * (0.6 + 0.4 * n.y) + vec3(1.0, 0.8, 0.25) * highlight * 0.35
+		+ rim_color * pow(1.0 - ndv, 2.5) * rim_amount * (0.45 + 0.55 * clamp(n.y + 0.5, 0.0, 1.0)) * (1.0 - gild);
 }

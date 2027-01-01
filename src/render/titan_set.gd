@@ -88,7 +88,7 @@ const PIECE_LOOKS := {
 	# with a crisp rim, and no gilding - a club set is all wood.
 	"boxwood": {
 		"light": {"body": Color(0.80, 0.55, 0.26), "deep": Color(0.48, 0.28, 0.10), "rough": 0.28, "refl": 0.36, "trans": 0.0, "glow": Color(1.0, 0.82, 0.55), "grain": 0.34, "metal": 0.0, "edge": 0.22},
-		"dark": {"body": Color(0.15, 0.115, 0.09), "deep": Color(0.045, 0.034, 0.028), "rough": 0.20, "refl": 0.95, "trans": 0.25, "glow": Color(0.80, 0.64, 0.50), "grain": 0.22, "metal": 0.0, "edge": 0.0, "detail": 0.45},
+		"dark": {"body": Color(0.15, 0.115, 0.09), "deep": Color(0.045, 0.034, 0.028), "rough": 0.20, "refl": 0.95, "trans": 0.25, "glow": Color(0.80, 0.64, 0.50), "grain": 0.22, "metal": 0.0, "edge": 0.0, "detail": 0.45, "rim": 1.0, "rim_color": Color(1.0, 0.86, 0.66)},
 		"accent": GOLD,
 		"no_accent": true,
 	},
@@ -97,16 +97,16 @@ const PIECE_LOOKS := {
 	"ivory": {
 		"light": {"body": Color(0.84, 0.81, 0.74), "deep": Color(0.60, 0.56, 0.48), "rough": 0.18, "refl": 0.45, "trans": 0.12, "glow": Color(1.0, 0.95, 0.86), "grain": 0.0, "metal": 0.0, "edge": 0.30,
 			"pattern": "marble_white", "pattern_mix": 0.35, "pattern_gain": 0.95, "detail": 0.25},
-		"dark": {"body": Color(0.11, 0.105, 0.10), "deep": Color(0.035, 0.033, 0.03), "rough": 0.13, "refl": 0.9, "trans": 0.1, "glow": Color(0.8, 0.78, 0.72), "grain": 0.0, "metal": 0.0, "edge": 0.0,
-			"pattern": "marble_black", "pattern_mix": 0.85, "pattern_gain": 1.25, "detail": 0.35},
+		"dark": {"body": Color(0.13, 0.125, 0.12), "deep": Color(0.04, 0.038, 0.035), "rough": 0.13, "refl": 0.95, "trans": 0.1, "glow": Color(0.8, 0.78, 0.72), "grain": 0.0, "metal": 0.0, "edge": 0.0,
+			"pattern": "marble_black", "pattern_mix": 0.85, "pattern_gain": 1.35, "detail": 0.35, "rim": 1.2, "rim_color": Color(1.0, 0.88, 0.62)},
 		"accent": GOLD,
 	},
 	# Travertine and lapis lazuli, gold on the crowns.
 	"lapis": {
 		"light": {"body": Color(0.80, 0.74, 0.62), "deep": Color(0.58, 0.52, 0.42), "rough": 0.30, "refl": 0.25, "trans": 0.0, "glow": Color(1.0, 0.92, 0.8), "grain": 0.0, "metal": 0.0, "edge": 0.30,
 			"pattern": "travertine", "pattern_mix": 0.8, "pattern_gain": 0.88, "detail": 0.25},
-		"dark": {"body": Color(0.08, 0.13, 0.36), "deep": Color(0.02, 0.04, 0.14), "rough": 0.14, "refl": 0.8, "trans": 0.1, "glow": Color(0.5, 0.6, 1.0), "grain": 0.0, "metal": 0.0, "edge": 0.0,
-			"pattern": "lapis", "pattern_mix": 0.92, "pattern_gain": 0.72, "detail": 0.35},
+		"dark": {"body": Color(0.045, 0.055, 0.11), "deep": Color(0.012, 0.016, 0.04), "rough": 0.13, "refl": 0.9, "trans": 0.1, "glow": Color(0.6, 0.7, 1.0), "grain": 0.0, "metal": 0.0, "edge": 0.0,
+			"pattern": "lapis", "pattern_mix": 0.55, "pattern_gain": 0.30, "detail": 0.35, "rim": 0.9, "rim_color": Color(1.0, 0.86, 0.60)},
 		"accent": GOLD,
 	},
 }

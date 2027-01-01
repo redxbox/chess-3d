@@ -64,6 +64,8 @@ static func piece_material(theme: String, white: bool, kind: String, high_detail
 	material.set_shader_parameter("grain_amount", look.grain)
 	material.set_shader_parameter("metal", look.metal)
 	material.set_shader_parameter("edge_darken", look.edge)
+	material.set_shader_parameter("rim_amount", look.get("rim", 0.0))
+	material.set_shader_parameter("rim_color", look.get("rim_color", Color(1.0, 0.92, 0.80)))
 	var side := "white" if white else "black"
 	var diffuse := side + "_detail"
 	var detail := _texture(diffuse)
