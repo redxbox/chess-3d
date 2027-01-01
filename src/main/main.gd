@@ -3,6 +3,7 @@ extends Node3D
 
 const ChessRules = preload("res://src/chess/chess_game.gd")
 const OfflineAI = preload("res://src/ai/offline_ai.gd")
+const Diagnostics = preload("res://src/storage/diagnostics.gd")
 const ArchiveStore = preload("res://src/storage/game_archive.gd")
 const AMBIENT_MUSIC = preload("res://assets/audio/ambient.wav")
 const SOUND_STREAMS := {
@@ -32,7 +33,7 @@ const SQUARE_SIZE := 1.0
 ## the same value in application/config/version, and export_presets.cfg carries
 ## the matching version/name, so the UI, the About window and the store build
 ## can never drift apart again.
-const APP_VERSION_FALLBACK := "0.16.0"
+const APP_VERSION_FALLBACK := "0.17.0-beta.5"
 const APP_BUILD := "22.72"
 const PIECE_KINDS := {"p": "pawn", "r": "rook", "n": "knight", "b": "bishop", "q": "queen", "k": "king"}
 
@@ -215,6 +216,7 @@ func _ready() -> void:
 	randomize()
 	var configured_version := str(ProjectSettings.get_setting("application/config/version", ""))
 	_app_version = configured_version if configured_version != "" else APP_VERSION_FALLBACK
+	Diagnostics.start(_app_version)
 	_load_piece_theme()
 	_load_board_theme()
 	if not FileAccess.file_exists(LOOK_V2_PATH):
@@ -290,8 +292,10 @@ func _process(delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_autosave()
+		Diagnostics.set_state("paused")
 		if is_instance_valid(_music_player): _music_player.stream_paused = true
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		Diagnostics.set_state("running")
 		if is_instance_valid(_music_player) and music_enabled: _music_player.stream_paused = false
 
 
@@ -730,6 +734,7 @@ func _load_board_theme() -> void:
 ## swipe in the style carousels shows on the live board straight away.
 ## Switches to one of the three looks: its board and its matching set.
 func apply_theme(theme_id: String) -> void:
+	Diagnostics.note("theme " + theme_id)
 	apply_styles(theme_id, THEME_PIECES.get(theme_id, DEFAULT_PIECE_THEME))
 
 
@@ -1158,6 +1163,7 @@ func _on_promotion_popup_hidden(popup: PopupPanel) -> void:
 
 
 func _play_move(move: Dictionary) -> void:
+	Diagnostics.note("you %s  %s" % [_move_label(move), game.to_fen()])
 	if not game.play(move):
 		return
 	_needs_full_piece_rebuild = move.has("promotion")
@@ -1202,6 +1208,7 @@ func _history_fens() -> Array:
 ## Hint: the strongest move for the side to play, shown in green on the board
 ## until a move is made.
 func _request_hint() -> void:
+	Diagnostics.note("hint")
 	if game.result != "" or ai_thinking or animating_move or _hint_busy:
 		return
 	if play_vs_ai and game.turn != human_color:
@@ -1228,6 +1235,7 @@ func _show_hint(suggestion: Dictionary, fen: String) -> void:
 ## Post-game review: every position of the game is scored by the engine, and
 ## each move is graded by how much it lost for the side that played it.
 func _analyze_game() -> void:
+	Diagnostics.note("analyze")
 	if _analysis_busy or game.history.is_empty():
 		return
 	_analysis_busy = true
@@ -1306,6 +1314,7 @@ func _play_ai_move() -> void:
 
 
 func _apply_ai_choice(chosen: Dictionary, request_generation: int) -> void:
+	Diagnostics.note("ai %s gen %d/%d" % [_move_label(chosen), request_generation, ai_generation])
 	if request_generation != ai_generation or not ai_thinking:
 		return
 	if chosen.is_empty() or not game.play(chosen):
@@ -1932,6 +1941,7 @@ func _load_autosave() -> bool:
 
 
 func _undo() -> void:
+	Diagnostics.note("undo")
 	if ai_thinking or animating_move:
 		return
 	last_move.clear()
@@ -2370,6 +2380,23 @@ func _request_eval() -> void:
 func _apply_eval(generation: int, score: int) -> void:
 	if generation == _eval_generation and is_instance_valid(app_ui):
 		app_ui.hud.set_eval(score)
+
+
+func _move_label(move: Dictionary) -> String:
+	if move.is_empty() or not move.has("from"):
+		return "-"
+	var f: Vector2i = move.from
+	var t: Vector2i = move.to
+	return "%s%d%s%d" % [char(97 + f.x), 8 - f.y, char(97 + t.x), 8 - t.y]
+
+
+func copy_diagnostics() -> void:
+	DisplayServer.clipboard_set(Diagnostics.report())
+
+
+func crashed_last_time() -> bool:
+	# Debug builds are CI's emulator runs, which kill the app between checks.
+	return Diagnostics.crashed_last_time and not OS.is_debug_build()
 
 
 func _run_task(work: Callable) -> void:

@@ -11,6 +11,8 @@ const DIR := "res://assets/pieces/"
 ## brings the king to about 1.45 squares, which reads well from the camera.
 const SCALE := 0.90
 ## Where the gilded crown starts on each kind, in sculpt units (before SCALE).
+## Gold collars for the pawn (under the head) and the knight (atop the base).
+const ACCENT_BAND := {"pawn": Vector2(0.535, 0.615), "knight": Vector2(0.205, 0.255)}
 const ACCENT_HEIGHT := {"king": 1.335, "queen": 1.33, "bishop": 1.36, "rook": 0.955, "knight": 99.0, "pawn": 99.0}
 
 static var _meshes := {}
@@ -84,6 +86,9 @@ static func piece_material(theme: String, white: bool, kind: String, high_detail
 		material.set_shader_parameter("pattern_gain", look.pattern_gain)
 	material.set_shader_parameter("accent_height", 99.0 if set_look.get("no_accent", false) else ACCENT_HEIGHT.get(kind, 99.0))
 	material.set_shader_parameter("accent_color", set_look.accent.body)
+	var band: Vector2 = Vector2(99.0, 99.0) if set_look.get("no_accent", false) else ACCENT_BAND.get(kind, Vector2(99.0, 99.0))
+	material.set_shader_parameter("band_low", band.x)
+	material.set_shader_parameter("band_high", band.y)
 	_materials[key] = material
 	return material
 

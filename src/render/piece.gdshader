@@ -27,6 +27,9 @@ uniform float detail_mean = 0.8;
 uniform float detail_strength : hint_range(0.0, 1.0) = 0.6;
 // Metal crown: everything above accent_height (in piece space) is gilded.
 uniform float accent_height = 99.0;
+// A gilded collar between these heights, for pieces with no crown to gild.
+uniform float band_low = 99.0;
+uniform float band_high = 99.0;
 uniform vec3 accent_color : source_color = vec3(0.92, 0.70, 0.30);
 // Stone sets: a real stone texture wrapped round the piece.
 uniform bool use_pattern = false;
@@ -97,6 +100,7 @@ void fragment() {
 	vec3 v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	float ndv = clamp(dot(view_n, VIEW), 0.0, 1.0);
 	float gild = smoothstep(accent_height - 0.004, accent_height + 0.004, local_pos.y);
+	gild = max(gild, smoothstep(band_low - 0.004, band_low + 0.004, local_pos.y) * (1.0 - smoothstep(band_high - 0.004, band_high + 0.004, local_pos.y)));
 	// Body colour deepens toward the core and the foot, like light travelling
 	// through a thick glass or a polished stone.
 	float depth_mix = clamp(ndv * 1.15, 0.0, 1.0);

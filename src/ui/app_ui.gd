@@ -146,6 +146,30 @@ func show_menu(can_continue: bool) -> void:
 	hud.hide()
 	menu.modulate.a = 0.0
 	create_tween().tween_property(menu, "modulate:a", 1.0, 0.25)
+	if game.crashed_last_time() and not _crash_notice_shown:
+		_crash_notice_shown = true
+		_open_crash_notice()
+
+
+var _crash_notice_shown := false
+
+
+func _open_crash_notice() -> void:
+	var sheet := _sheet("crash", Strings.t("report_row"), 560.0)
+	var text := Label.new()
+	text.text = Strings.t("crash_notice")
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size = Vector2(480, 0)
+	text.add_theme_font_size_override("font_size", 18)
+	sheet.content.add_child(text)
+	var copy := UiKit.button(Strings.t("copy_report"), true, 19)
+	copy.custom_minimum_size = Vector2(0, 54)
+	copy.pressed.connect(func() -> void:
+		game.copy_diagnostics()
+		copy.text = Strings.t("report_copied")
+	)
+	sheet.content.add_child(copy)
+	sheet.open()
 
 
 func hide_menu() -> void:
@@ -284,6 +308,13 @@ func open_settings() -> void:
 		b.pressed.connect(open_learn.bind(spec[1]))
 		help.add_child(b)
 	sheet.content.add_child(help)
+	var report := UiKit.button(Strings.t("copy_report"))
+	report.custom_minimum_size = Vector2(0, 50)
+	report.pressed.connect(func() -> void:
+		game.copy_diagnostics()
+		report.text = Strings.t("report_copied")
+	)
+	sheet.content.add_child(UiSheet.row(Strings.t("report_row"), Strings.t("report_hint"), report))
 	sheet.open()
 
 
