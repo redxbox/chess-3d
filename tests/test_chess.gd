@@ -3,6 +3,7 @@ extends SceneTree
 const ChessGame = preload("res://src/chess/chess_game.gd")
 const OfflineAI = preload("res://src/ai/offline_ai.gd")
 const GameArchive = preload("res://src/storage/game_archive.gd")
+const SearchEngine = preload("res://src/ai/search_engine.gd")
 var passed := 0
 var failed := 0
 
@@ -26,6 +27,12 @@ func _init() -> void:
 	_test_pgn_round_trip_from_custom_position()
 	_test_threefold_repetition()
 	_test_offline_ai()
+	_test_search_engine_move_generation()
+	_test_offline_ai_tactics()
+	_test_suggest_move()
+	_test_evaluate_position()
+	_test_repetition_history()
+	_test_professional_time_budget()
 	_test_game_archive()
 	print("Chess tests: %d passed, %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -305,6 +312,170 @@ func _test_offline_ai() -> void:
 			"offline AI returns a legal move on " + difficulty)
 	_expect(OfflineAI.choose_move("", "medium").is_empty(), "offline AI rejects an invalid FEN")
 	_expect(OfflineAI.choose_move(game.to_fen(), "unknown").is_empty() == false, "offline AI falls back to a search depth for an unknown difficulty")
+
+
+
+func _is_legal_in(fen: String, move: Dictionary) -> bool:
+	if move.is_empty():
+		return false
+	var game = ChessGame.new()
+	game.load_fen(fen)
+	for legal in game.legal_moves(move.from):
+		if legal.to == move.to and legal.get("promotion", "") == move.get("promotion", ""):
+			return true
+	return false
+
+
+func _test_search_engine_move_generation() -> void:
+	# Perft counts prove the engine's private board agrees with the rules.
+	var engine = SearchEngine.new()
+	engine.load_fen(ChessGame.START_FEN)
+	_expect(engine.perft(3) == 8902, "search engine perft(3) from the start position is 8902")
+	engine.load_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
+	_expect(engine.perft(2) == 2039, "search engine perft(2) on Kiwipete (castling, en passant, pins) is 2039")
+	engine.load_fen("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1")
+	_expect(engine.perft(2) == 264, "search engine perft(2) with promotions is 264")
+	var hash_before: int = engine.hash
+	for move in engine.legal_moves():
+		engine.make_move(move)
+		engine.unmake_move(move)
+	_expect(engine.hash == hash_before, "make/unmake restores the Zobrist hash")
+
+
+func _test_offline_ai_tactics() -> void:
+	var back_rank := "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"
+	for difficulty in ["medium", "hard"]:
+		var mate := OfflineAI.choose_move(back_rank, difficulty)
+		_expect(not mate.is_empty() and mate.from == Vector2i(0, 7) and mate.to == Vector2i(0, 0),
+			"offline AI finds the back-rank mate in one on " + difficulty)
+	var black_mate := OfflineAI.choose_move("6k1/8/8/8/8/8/r4PPP/6K1 b - - 0 1", "medium")
+	_expect(not black_mate.is_empty() and black_mate.to == Vector2i(0, 7), "offline AI finds a mate in one as Black")
+	var scholar := OfflineAI.choose_move("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", "medium")
+	_expect(not scholar.is_empty() and scholar.to == Vector2i(5, 1), "offline AI plays Qxf7 mate")
+	var hanging := "rnb1kbnr/pppp1ppp/8/3qp3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 0 3"
+	var capture := OfflineAI.choose_move(hanging, "medium")
+	_expect(not capture.is_empty() and capture.to == Vector2i(3, 3) and capture.captured == "q",
+		"offline AI captures a hanging queen")
+	var easy := OfflineAI.choose_move(hanging, "easy")
+	_expect(_is_legal_in(hanging, easy), "easy AI returns a legal move from a tactical position")
+	var promotion := OfflineAI.choose_move("8/P6k/8/8/8/8/6K1/8 w - - 0 1", "medium")
+	_expect(not promotion.is_empty() and promotion.get("promotion", "") == "Q", "offline AI promotes a free pawn to a queen")
+	_expect(OfflineAI.choose_move("6k1/5ppp/8/8/8/8/5PPP/r5K1 w - - 0 1", "hard").is_empty(),
+		"offline AI returns no move when the side to move is checkmated")
+
+
+func _test_suggest_move() -> void:
+	var start := ChessGame.START_FEN
+	_expect(_is_legal_in(start, OfflineAI.suggest_move(start)), "suggest_move returns a legal move from the start position")
+	var middlegame := "r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2NBPN2/PP3PPP/R2QK2R w KQ - 4 8"
+	_expect(_is_legal_in(middlegame, OfflineAI.suggest_move(middlegame)), "suggest_move returns a legal move in a middlegame")
+	var hint := OfflineAI.suggest_move("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
+	_expect(not hint.is_empty() and hint.to == Vector2i(0, 0), "suggest_move points out a mate in one")
+	_expect(OfflineAI.suggest_move("bad fen").is_empty(), "suggest_move rejects an invalid FEN")
+
+
+func _test_evaluate_position() -> void:
+	var up_queen := "rnb1kbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3"
+	var white_score := OfflineAI.evaluate_position(up_queen, 200)
+	_expect(white_score > 600, "evaluate_position is clearly positive when White is up a queen (%d)" % white_score)
+	var down_queen := "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 0 3"
+	var black_score := OfflineAI.evaluate_position(down_queen, 200)
+	_expect(black_score < -600, "evaluate_position is from White's view even with Black to move (%d)" % black_score)
+	var level := OfflineAI.evaluate_position(ChessGame.START_FEN, 200)
+	_expect(absi(level) < 100, "evaluate_position is near level at the start (%d)" % level)
+	var mate_in_one := OfflineAI.evaluate_position("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", 200)
+	_expect(mate_in_one >= 99000, "evaluate_position reports a forced mate as a huge score")
+	var mated := OfflineAI.evaluate_position("6k1/5ppp/8/8/8/8/5PPP/r5K1 w - - 0 1", 200)
+	_expect(mated <= -99000, "evaluate_position reports White checkmated as a huge negative score")
+	_expect(OfflineAI.evaluate_position("k7/8/8/8/8/8/8/7K w - - 0 1", 100) == 0, "bare kings evaluate as a draw")
+
+
+## Plays `squares` ([from, to] pairs) from `fen` and returns the FEN before each
+## move (oldest first) plus the final FEN under "current".
+func _play_line(fen: String, squares: Array) -> Dictionary:
+	var game = ChessGame.new()
+	game.load_fen(fen)
+	var history: Array = []
+	for pair in squares:
+		history.append(game.to_fen())
+		var move := _find_move(game, pair[0], pair[1])
+		if move.is_empty() or not game.play(move):
+			return {}
+	return {"history": history, "current": game.to_fen()}
+
+
+func _score_of(scored: Dictionary, from_sq: int, to_sq: int) -> int:
+	var moves: PackedInt32Array = scored.moves
+	for i in moves.size():
+		if SearchEngine.move_from(moves[i]) == from_sq and SearchEngine.move_to(moves[i]) == to_sq:
+			return scored.scores[i]
+	return -12345678
+
+
+func _test_repetition_history() -> void:
+	# White (a queen up) shuffles Qd1-d2 while Black shuffles Kh8-g8, back to the start.
+	var d1 := Vector2i(3, 7)
+	var d2 := Vector2i(3, 6)
+	var h8 := Vector2i(7, 0)
+	var g8 := Vector2i(6, 0)
+	var white_line := _play_line("7k/8/8/8/8/8/8/1K1Q4 w - - 6 40", [[d1, d2], [h8, g8], [d2, d1], [g8, h8]])
+	_expect(not white_line.is_empty(), "repetition line plays out")
+	var root: String = white_line.current
+	var history: Array = white_line.history
+	# Engine level: Qd2 now returns to a position the game has already seen.
+	var plain = SearchEngine.new()
+	plain.load_fen(root)
+	var with_history = SearchEngine.new()
+	with_history.load_fen_with_history(root, history)
+	var qd1 := 21 + 7 * 10 + 3
+	var qd2 := 21 + 6 * 10 + 3
+	var plain_score := _score_of(plain.root_move_scores(3, 5000), qd1, qd2)
+	var draw_score := _score_of(with_history.root_move_scores(3, 5000), qd1, qd2)
+	_expect(plain_score > 500, "without history Qd2 keeps White's winning score (%d)" % plain_score)
+	_expect(draw_score == 0, "with history Qd2 repeats the game and scores as a draw (%d)" % draw_score)
+	# Positions before the last irreversible move do not count: a halfmove clock
+	# of 0 at the root cuts the whole history out of the window.
+	var cut = SearchEngine.new()
+	cut.load_fen_with_history(root.replace(" w - - 10 ", " w - - 0 "), history)
+	var cut_score := _score_of(cut.root_move_scores(3, 5000), qd1, qd2)
+	_expect(cut_score > 500, "history before the last irreversible move is ignored (%d)" % cut_score)
+	# The winning side never walks back into a position from the game.
+	for getter in ["medium", "hard", "hint"]:
+		var chosen: Dictionary = OfflineAI.suggest_move(root, history) if getter == "hint" else OfflineAI.choose_move(root, getter, history)
+		var after = ChessGame.new()
+		after.load_fen(root)
+		after.play(chosen)
+		var repeats := false
+		for old in history:
+			if old.split(" ").slice(0, 4) == after.to_fen().split(" ").slice(0, 4):
+				repeats = true
+		_expect(not chosen.is_empty() and not repeats, "winning side avoids repeating a game position (%s)" % getter)
+	# Old call signatures still work.
+	_expect(_is_legal_in(root, OfflineAI.choose_move(root, "medium")), "choose_move still works without history")
+	_expect(_is_legal_in(root, OfflineAI.suggest_move(root)), "suggest_move still works without history")
+
+	# The losing side: Black can play Kg8 into a position the game has already seen.
+	var black_line := _play_line("7k/8/8/8/8/8/8/1K1Q4 b - - 6 40", [[h8, g8], [d1, d2], [g8, h8], [d2, d1]])
+	_expect(not black_line.is_empty(), "losing-side repetition line plays out")
+	var black_root: String = black_line.current
+	var black_history: Array = black_line.history
+	for difficulty in ["medium", "hard"]:
+		var escape := OfflineAI.choose_move(black_root, difficulty, black_history)
+		_expect(not escape.is_empty() and escape.from == h8 and escape.to == g8,
+			"losing side heads for the repetition draw on " + difficulty)
+	var lost := OfflineAI.evaluate_position(black_root, 300)
+	var drawn := OfflineAI.evaluate_position(black_root, 300, black_history)
+	_expect(lost > 500, "without history Black is lost (%d)" % lost)
+	_expect(absi(drawn) <= 10, "with history the available repetition evaluates as a draw (%d)" % drawn)
+
+
+func _test_professional_time_budget() -> void:
+	var busy := "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
+	var started := Time.get_ticks_msec()
+	var chosen := OfflineAI.choose_move(busy, "professional")
+	var elapsed := Time.get_ticks_msec() - started
+	_expect(_is_legal_in(busy, chosen), "professional AI returns a legal move in a busy middlegame")
+	_expect(elapsed <= 3500, "professional AI answers within 3.5 s in a busy middlegame (%d ms)" % elapsed)
 
 
 func _test_game_archive() -> void:

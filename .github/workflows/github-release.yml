@@ -1,0 +1,145 @@
+name: GitHub Release
+
+# Builds release APKs for each phone CPU and publishes them as a GitHub
+# Release. Runs when a tag like v0.17.0-beta.1 is pushed, or by hand.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish (for example v0.17.0-beta.1)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish APKs
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.8
+    env:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Configure Godot and Android SDK
+        shell: bash
+        run: |
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$TEMPLATE_DIR" "$HOME/.config" build/release android/build
+          cp -a /root/.local/share/godot/export_templates/4.8.stable/. "$TEMPLATE_DIR/"
+          cp -a /root/.config/godot "$HOME/.config/godot"
+          # Godot 4.8 builds against compileSdk 36 / build-tools 36.1.0. The image's
+          # own sdkmanager is from 2021, so prefer the newer one it installs.
+          SDKMANAGER=/usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager
+          [ -x "$SDKMANAGER" ] || SDKMANAGER=sdkmanager
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.1.0" "platform-tools"
+          unzip -q "$TEMPLATE_DIR/android_source.zip" -d android/build
+          printf '4.8.stable\n' > android/.build_version
+          touch android/build/.gdignore
+      - name: Choose the signing key
+        id: signing
+        shell: bash
+        run: |
+          umask 077
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/src.keystore"
+            KEYTOOL=/usr/lib/jvm/java-17-openjdk-amd64/bin/keytool
+            "$KEYTOOL" -importkeystore -noprompt \
+              -srckeystore "$RUNNER_TEMP/src.keystore" -srcstorepass "$KEYSTORE_PASSWORD" -srckeypass "$KEY_PASSWORD" -srcalias "$KEY_ALIAS" \
+              -destkeystore "$RUNNER_TEMP/release.keystore" -deststoretype PKCS12 \
+              -deststorepass "$KEY_PASSWORD" -destkeypass "$KEY_PASSWORD" -destalias "$KEY_ALIAS"
+            {
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$KEY_ALIAS"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "kind=release" >> "$GITHUB_OUTPUT"
+          else
+            # No private key stored yet: sign with the CI debug key, the same one
+            # the test builds use, so these install over them on a phone.
+            {
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/root/debug.keystore"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android"
+            } >> "$GITHUB_ENV"
+            echo "kind=debug" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Import and test
+        run: |
+          godot --headless --path . --import
+          godot --headless --path . --script res://tests/test_chess.gd
+      - name: Export one APK per CPU
+        shell: bash
+        run: |
+          set -e
+          version=$(sed -n 's/^version\/name="\(.*\)"$/\1/p' export_presets.cfg | head -1)
+          cp export_presets.cfg "$RUNNER_TEMP/presets.orig"
+          export_one() {
+            local name="$1" v7="$2" v8="$3"
+            cp "$RUNNER_TEMP/presets.orig" export_presets.cfg
+            sed -i "1,/^\[preset.1\]/{s/^architectures\/armeabi-v7a=.*/architectures\/armeabi-v7a=$v7/;s/^architectures\/arm64-v8a=.*/architectures\/arm64-v8a=$v8/}" export_presets.cfg
+            grep -m2 'architectures/\(armeabi-v7a\|arm64-v8a\)' export_presets.cfg
+            local out="build/release/chess-3d-$version-$name.apk"
+            godot --headless --path . --export-release "Android" "$out" > "build/release/$name.log" 2>&1 || { tail -30 "build/release/$name.log"; exit 1; }
+            test -s "$out"
+          }
+          export_one arm64-v8a false true
+          export_one armeabi-v7a true false
+          export_one universal true true
+          cp "$RUNNER_TEMP/presets.orig" export_presets.cfg
+          cd build/release
+          sha256sum *.apk > SHA256SUMS.txt
+          ls -la
+          {
+            echo "## APKs"
+            echo
+            echo "| file | size |"
+            echo "| --- | --- |"
+            for f in *.apk; do echo "| $f | $(du -h "$f" | cut -f1) |"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove private signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/src.keystore"
+      - name: Write release notes
+        shell: bash
+        run: |
+          {
+            echo "### Chess 3D $TAG"
+            echo
+            echo "Which file to install:"
+            echo "- **arm64-v8a**: almost every phone from 2017 on. Start with this one."
+            echo "- **armeabi-v7a**: older or low-end 32-bit phones."
+            echo "- **universal**: works on both, larger download."
+            echo
+            echo "کدام فایل را نصب کنم:"
+            echo "- **arm64-v8a**: تقریباً همه گوشی‌های جدید. اول این را امتحان کنید."
+            echo "- **armeabi-v7a**: گوشی‌های قدیمی یا ۳۲ بیتی."
+            echo "- **universal**: روی هر دو کار می‌کند، حجم بیشتر."
+            echo
+            if [ "${{ steps.signing.outputs.kind }}" = "debug" ]; then
+              echo "> Signed with the test key (same as the CI test builds). A store release needs the private release key."
+            fi
+            echo
+            echo "Checksums are in SHA256SUMS.txt."
+          } > build/release/NOTES.md
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Chess 3D ${{ env.TAG }}
+          body_path: build/release/NOTES.md
+          prerelease: ${{ contains(env.TAG, 'beta') || contains(env.TAG, 'alpha') }}
+          files: |
+            build/release/*.apk
+            build/release/SHA256SUMS.txt

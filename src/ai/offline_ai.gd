@@ -1,18 +1,41 @@
 class_name OfflineChessAI
 extends RefCounted
-## Lightweight fully-offline chess AI using alpha-beta search.
-## Designed as the fallback/easy-medium engine beside a future native Stockfish adapter.
+## Fully-offline chess AI.
+##
+## The search itself lives in search_engine.gd: iterative-deepening negamax
+## with alpha-beta/PVS, a transposition table, MVV-LVA capture ordering,
+## killer and history heuristics, null-move pruning, late-move reductions,
+## quiescence search on captures and promotions, PeSTO middlegame/endgame
+## piece-square tables with phase blending, mate-distance scoring and
+## repetition / fifty-move awareness. This file picks the budget per difficulty
+## and maps the engine's answer back onto a ChessGame.legal_moves() Dictionary.
 ##
 ## choose_move() runs on a WorkerThreadPool task, so it must never touch Godot's
 ## global random helpers (randf/pick_random/shuffle are not thread-safe). Each
-## call therefore owns a private RandomNumberGenerator.
+## call therefore owns a private RandomNumberGenerator and its own engine.
 
 const ChessGame = preload("res://src/chess/chess_game.gd")
+const SearchEngine = preload("res://src/ai/search_engine.gd")
 const INF := 1_000_000
+const MATE_SCORE := 100_000
 const VALUES := {"p": 100, "n": 320, "b": 330, "r": 500, "q": 900, "k": 20_000}
 
+## Time budget (ms) and depth cap per difficulty.
+const LEVELS := {
+	"medium": {"time_ms": 600, "max_depth": 4},
+	"hard": {"time_ms": 1500, "max_depth": 60},
+	"professional": {"time_ms": 3000, "max_depth": 60},
+}
+const HINT_TIME_MS := 1200
+## Easy level: chance of a plain blunder (random legal move), and the size of
+## the random noise added to each move's shallow score.
+const EASY_BLUNDER_CHANCE := 0.12
+const EASY_NOISE := 160
 
-static func choose_move(fen: String, difficulty: String) -> Dictionary:
+
+## history_fens: optional FENs of the real game's earlier positions (oldest
+## first, not including `fen`), so the search can see repetition draws.
+static func choose_move(fen: String, difficulty: String, history_fens: Array = []) -> Dictionary:
 	var game: ChessGame = ChessGame.new()
 	if not game.load_fen(fen) or not game.is_valid_position():
 		return {}
@@ -21,38 +44,73 @@ static func choose_move(fen: String, difficulty: String) -> Dictionary:
 		return {}
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	var book_move := _opening_book_move(game, moves, rng)
-	if not book_move.is_empty() and difficulty != "easy":
-		return book_move
+	if difficulty != "easy":
+		var book_move := _opening_book_move(game, moves, rng)
+		if not book_move.is_empty():
+			return book_move
+	if moves.size() == 1:
+		return moves[0]
+	var engine = SearchEngine.new()
+	if not engine.load_fen_with_history(fen, history_fens):
+		return moves[0]
 	if difficulty == "easy":
-		return _easy_move(moves, rng)
+		return _easy_move(engine, moves, rng)
+	var level: Dictionary = LEVELS.get(difficulty, LEVELS["medium"])
+	var result: Dictionary = engine.search(int(level.time_ms), int(level.max_depth))
+	var chosen := _to_game_move(int(result.move), moves)
+	return chosen if not chosen.is_empty() else moves[0]
 
-	var depth := 2
-	var time_budget_ms := 450
-	if difficulty == "hard":
-		depth = 3
-		time_budget_ms = 1200
-	elif difficulty == "professional":
-		depth = 4
-		time_budget_ms = 2600
-	var deadline := Time.get_ticks_msec() + time_budget_ms
-	var ai_color: int = game.turn
-	var best_score := -INF
-	var best_moves: Array[Dictionary] = []
-	for move in _ordered_moves(moves):
-		if not best_moves.is_empty() and Time.get_ticks_msec() >= deadline:
-			break
-		var snapshot: Dictionary = game.push_move(move)
-		var score := -_negamax(game, depth - 1, -INF, INF, 1 - ai_color, deadline)
-		game.pop_move(snapshot)
-		if score > best_score:
-			best_score = score
-			best_moves = [move]
-		elif score == best_score:
-			best_moves.append(move)
-	if best_moves.is_empty():
+
+## Best move for the side to move at a strong level, for the Hint button.
+## Returns {} when the position is invalid or the game is over. history_fens is
+## the same optional earlier-positions list as in choose_move().
+static func suggest_move(fen: String, history_fens: Array = []) -> Dictionary:
+	var game: ChessGame = ChessGame.new()
+	if not game.load_fen(fen) or not game.is_valid_position():
 		return {}
-	return best_moves[rng.randi_range(0, best_moves.size() - 1)]
+	var moves: Array[Dictionary] = game.legal_moves()
+	if moves.is_empty():
+		return {}
+	if moves.size() == 1:
+		return moves[0]
+	var engine = SearchEngine.new()
+	if not engine.load_fen_with_history(fen, history_fens):
+		return moves[0]
+	var result: Dictionary = engine.search(HINT_TIME_MS)
+	var chosen := _to_game_move(int(result.move), moves)
+	return chosen if not chosen.is_empty() else moves[0]
+
+
+## Score of the position in centipawns from White's point of view. Forced mates
+## are reported as +/-(100000 - plies to mate); a finished game reports the
+## mate or draw directly. Returns 0 for an invalid FEN. history_fens is the
+## same optional earlier-positions list as in choose_move().
+static func evaluate_position(fen: String, time_ms: int = 300, history_fens: Array = []) -> int:
+	var game: ChessGame = ChessGame.new()
+	if not game.load_fen(fen) or not game.is_valid_position():
+		return 0
+	var white_sign := 1 if game.turn == ChessGame.WHITE else -1
+	if game.legal_moves().is_empty():
+		return -MATE_SCORE * white_sign if game.is_in_check(game.turn) else 0
+	var engine = SearchEngine.new()
+	if not engine.load_fen_with_history(fen, history_fens):
+		return 0
+	var result: Dictionary = engine.search(maxi(time_ms, 10))
+	return int(result.score) * white_sign
+
+
+static func _to_game_move(engine_move: int, moves: Array[Dictionary]) -> Dictionary:
+	if engine_move == 0:
+		return {}
+	var from := SearchEngine.square_to_vec(SearchEngine.move_from(engine_move))
+	var to := SearchEngine.square_to_vec(SearchEngine.move_to(engine_move))
+	var promo := SearchEngine.move_promo(engine_move)
+	var promo_letter := "" if promo == 0 else " PNBRQK"[promo]
+	for move in moves:
+		if move.from == from and move.to == to:
+			if promo == 0 or str(move.get("promotion", "")).to_upper() == promo_letter:
+				return move
+	return {}
 
 
 static func _opening_book_move(game, moves: Array[Dictionary], rng: RandomNumberGenerator) -> Dictionary:
@@ -77,55 +135,22 @@ static func _opening_book_move(game, moves: Array[Dictionary], rng: RandomNumber
 	return {}
 
 
-static func _easy_move(moves: Array[Dictionary], rng: RandomNumberGenerator) -> Dictionary:
-	var weighted: Array[Dictionary] = []
-	for move in moves:
-		weighted.append(move)
-		if move.captured != "" and rng.randf() < 0.45:
-			weighted.append(move)
-	return weighted[rng.randi_range(0, weighted.size() - 1)]
-
-
-static func _negamax(game, depth: int, alpha: int, beta: int, perspective: int, deadline: int) -> int:
-	if depth <= 0 or Time.get_ticks_msec() >= deadline:
-		return _evaluate(game, perspective)
-	var moves: Array[Dictionary] = game.legal_moves()
-	if moves.is_empty():
-		if game.is_in_check(game.turn):
-			return -INF + depth
-		return 0
-	var best := -INF
-	var local_alpha := alpha
-	for move in _ordered_moves(moves):
-		var snapshot: Dictionary = game.push_move(move)
-		var score := -_negamax(game, depth - 1, -beta, -local_alpha, 1 - perspective, deadline)
-		game.pop_move(snapshot)
-		best = maxi(best, score)
-		local_alpha = maxi(local_alpha, score)
-		if local_alpha >= beta:
-			break
-	return best
-
-
-static func _evaluate(game, perspective: int) -> int:
-	var score := 0
-	for y in 8:
-		for x in 8:
-			var piece: String = game.board[y][x]
-			if piece == "":
-				continue
-			var value: int = VALUES[piece.to_lower()]
-			var center_bonus := maxi(0, 6 - int(absf(x - 3.5) + absf(y - 3.5)))
-			value += center_bonus
-			score += value if game.color_of(piece) == perspective else -value
-	return score
-
-
-static func _ordered_moves(moves: Array[Dictionary]) -> Array[Dictionary]:
-	var ordered: Array[Dictionary] = moves.duplicate()
-	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var a_value: int = VALUES.get(a.captured.to_lower(), 0)
-		var b_value: int = VALUES.get(b.captured.to_lower(), 0)
-		return a_value > b_value
-	)
-	return ordered
+## A weak but not random player: every move gets a one-ply score with a
+## capture search, plus noise, and now and then it simply blunders.
+static func _easy_move(engine, moves: Array[Dictionary], rng: RandomNumberGenerator) -> Dictionary:
+	if rng.randf() < EASY_BLUNDER_CHANCE:
+		return moves[rng.randi_range(0, moves.size() - 1)]
+	var scored: Dictionary = engine.root_move_scores(1, 800)
+	var engine_moves: PackedInt32Array = scored.moves
+	var scores: PackedInt32Array = scored.scores
+	var best_index := -1
+	var best_value := -INF
+	for i in engine_moves.size():
+		var value := scores[i] + rng.randi_range(0, EASY_NOISE)
+		if value > best_value:
+			best_value = value
+			best_index = i
+	if best_index < 0:
+		return moves[rng.randi_range(0, moves.size() - 1)]
+	var chosen := _to_game_move(engine_moves[best_index], moves)
+	return chosen if not chosen.is_empty() else moves[rng.randi_range(0, moves.size() - 1)]

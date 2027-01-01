@@ -19,12 +19,12 @@ jobs:
     name: Validate Godot project
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.4.1
+      image: barichello/godot-ci:4.8
     steps:
       - name: Checkout
         uses: actions/checkout@v5
       - name: Import resources
-        run: godot --headless --editor --quit-after 10
+        run: godot --headless --path . --import
       - name: Run chess rules tests
         shell: bash
         run: |
@@ -52,26 +52,26 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.4.1
+      image: barichello/godot-ci:4.8
     steps:
       - name: Checkout
         uses: actions/checkout@v5
       - name: Install virtual display
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends xvfb
+          # The 4.8 image is a minimal Ubuntu 24.04: Godot's X11 display server
+          # and the Compatibility (OpenGL) renderer need these libraries under Xvfb.
+          apt-get install -y --no-install-recommends xvfb xauth \
+            libxcursor1 libxinerama1 libxrandr2 libxi6 libxext6 libxrender1 \
+            libxkbcommon0 libfontconfig1 libgl1 libegl1 libgl1-mesa-dri
           rm -rf /var/lib/apt/lists/*
       - name: Import resources
-        run: godot --headless --editor --path . --quit-after 20
+        run: godot --headless --path . --import
       - name: Render real Godot screenshot
         run: |
           mkdir -p build/preview
-          # Four combinations rather than one, because there are now four board
-          # themes and four piece sets and each of the two axes has to be seen
-          # working: the diagonal shows all four boards and all four sets in the
-          # smallest number of renders. classic-royal_wood is kept because the
-          # published showcase image is that pairing.
-          for pair in medieval-medieval persian-persian medieval-classic classic-classic classic-royal_wood jade-marble royal_blue-baroque royal_wood-classic; do
+          # The three looks, each board with the set made for it.
+          for pair in tournament-boxwood marble-ivory lapis-lapis; do
             board="${pair%%-*}"
             pieces="${pair#*-}"
             name="${pair}.png"
@@ -81,13 +81,16 @@ jobs:
               --resolution 1536x864 --script res://tools/capture_preview.gd
             test -s "build/preview/$name"
           done
-          # And the style screen itself, so the picker is reviewed in CI too.
-          CHESS_PREVIEW_PICKER=1 CHESS_PREVIEW_NAME=style-picker.png \
-            xvfb-run -a -s "-screen 0 1536x864x24" \
-            godot --path . --rendering-method gl_compatibility \
-            --resolution 1536x864 --script res://tools/capture_preview.gd
-          test -s "build/preview/style-picker.png"
-          cp build/preview/classic-royal_wood.png build/preview/theme-showcase-preview.png
+          # And the interface screens, so they are reviewed in CI too.
+          for screen in menu picker settings setup pause; do
+            CHESS_PREVIEW_SCREEN="$screen" CHESS_PREVIEW_NAME="screen-$screen.png" \
+              xvfb-run -a -s "-screen 0 1536x864x24" \
+              godot --path . --rendering-method gl_compatibility \
+              --resolution 1536x864 --script res://tools/capture_preview.gd
+            test -s "build/preview/screen-$screen.png"
+          done
+          cp build/preview/screen-picker.png build/preview/style-picker.png
+          cp build/preview/tournament-boxwood.png build/preview/theme-showcase-preview.png
       - name: Upload visual preview
         uses: actions/upload-artifact@v4
         with:
@@ -134,7 +137,7 @@ jobs:
           script: |
             const fs = require('fs');
             const branch = context.ref.replace('refs/heads/', '');
-            for (const name of ['medieval-medieval.png', 'persian-persian.png', 'medieval-classic.png', 'classic-classic.png', 'classic-royal_wood.png', 'jade-marble.png', 'royal_blue-baroque.png', 'royal_wood-classic.png', 'style-picker.png']) {
+            for (const name of ['tournament-boxwood.png', 'marble-ivory.png', 'lapis-lapis.png', 'style-picker.png']) {
               const path = `docs/previews/${name}`;
               let sha;
               try {
@@ -164,28 +167,32 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.4.1
+      image: barichello/godot-ci:4.8
     steps:
       - name: Checkout
         uses: actions/checkout@v5
       - name: Configure Godot Android export
         run: |
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
           mkdir -p "$TEMPLATE_DIR" "$HOME/.config" build/android
-          cp -a /root/.local/share/godot/export_templates/4.4.1.stable/. "$TEMPLATE_DIR/"
+          cp -a /root/.local/share/godot/export_templates/4.8.stable/. "$TEMPLATE_DIR/"
           cp -a /root/.config/godot "$HOME/.config/godot"
           test -f "$TEMPLATE_DIR/android_debug.apk"
           test -f /root/debug.keystore
       - name: Install required Android SDK packages
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          # Godot 4.8 builds against compileSdk 36 / build-tools 36.1.0. The image's
+          # own sdkmanager is from 2021, so prefer the newer one it installs.
+          SDKMANAGER=/usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager
+          [ -x "$SDKMANAGER" ] || SDKMANAGER=sdkmanager
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.1.0" "platform-tools"
       - name: Import project resources and install Android template
         run: |
-          godot --headless --editor --path . --quit-after 10
+          godot --headless --path . --import
           mkdir -p android/build
-          unzip -q "$HOME/.local/share/godot/export_templates/4.4.1.stable/android_source.zip" -d android/build
-          printf '4.4.1.stable\n' > android/.build_version
+          unzip -q "$HOME/.local/share/godot/export_templates/4.8.stable/android_source.zip" -d android/build
+          printf '4.8.stable\n' > android/.build_version
           touch android/build/.gdignore
           test -f android/build/build.gradle
       - name: Read app version
@@ -246,10 +253,88 @@ jobs:
             exit 1
           fi
           printf '## APK identity\n\n| field | value |\n| --- | --- |\n| version name | `%s` |\n| version code | `%s` |\n\nInstall this build; **About** reports `%s`.\n' "$got_name" "$got_code" "$got_name" >> "$GITHUB_STEP_SUMMARY"
+      - name: Export smaller release APK
+        shell: bash
+        env:
+          # Signed with the same debug key as the debug APK, so it installs over
+          # it on a phone. A store upload needs the real release key instead.
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /root/debug.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
+        run: |
+          set +e
+          godot --headless --path . --export-release "Android" build/android/chess-3d-release.apk > build/android/export-release.log 2>&1
+          status=$?
+          tail -8 build/android/export-release.log
+          if [ "$status" -ne 0 ] || [ ! -s build/android/chess-3d-release.apk ]; then
+            echo "::error title=Release export failed::see the step log"
+            exit 1
+          fi
+          printf '## APK size\n\n| build | size |\n| --- | --- |\n| debug | %s |\n| release | %s |\n' \
+            "$(du -h build/android/chess-3d.apk | cut -f1)" "$(du -h build/android/chess-3d-release.apk | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          ls -la build/android/*.apk
+      - name: Export x86_64 APK for the emulator test
+        shell: bash
+        run: |
+          set +e
+          # Same build for an x86_64 emulator; not shipped, so the phone APK
+          # stays arm64-only and small.
+          cp export_presets.cfg /tmp/export_presets.cfg
+          sed -i '1,/^\[preset.1\]/{s/architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/;s/architectures\/x86_64=false/architectures\/x86_64=true/}' export_presets.cfg
+          grep -m2 'architectures/\(arm64-v8a\|x86_64\)' export_presets.cfg
+          godot --headless --path . --export-debug "Android" build/android/chess-3d-x86_64.apk > build/android/export-x86_64.log 2>&1
+          status=$?
+          cp /tmp/export_presets.cfg export_presets.cfg
+          tail -5 build/android/export-x86_64.log
+          test "$status" -eq 0 && test -s build/android/chess-3d-x86_64.apk
+      - name: Upload emulator APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-apk-${{ github.run_number }}
+          path: build/android/chess-3d-x86_64.apk
+          retention-days: 3
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: chess-3d-v${{ steps.appversion.outputs.version }}-code${{ steps.appversion.outputs.code }}-build-${{ github.run_number }}
-          path: build/android/chess-3d.apk
+          path: |
+            build/android/chess-3d.apk
+            build/android/chess-3d-release.apk
           if-no-files-found: error
+          retention-days: 14
+
+  emulator-playtest:
+    name: Play the game on an Android emulator
+    needs: android-debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Download emulator APK
+        uses: actions/download-artifact@v4
+        with:
+          name: emulator-apk-${{ github.run_number }}
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the playtest on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu guest -no-snapshot -noaudio -no-boot-anim
+          script: bash .github/scripts/emulator_playtest.sh apk/chess-3d-x86_64.apk
+      - name: Upload screenshots and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-playtest-${{ github.run_number }}
+          path: emulator-out/
           retention-days: 14
